@@ -56,3 +56,11 @@ npm run typecheck
 npm test
 npm run test:legacy
 npm run build
+
+
+## Phase 9.1 — 边界修正
+
+- 移除 Supabase 配置后立即刷新协调器，关闭 Realtime、轮询、Auth listener 和重试定时器，并切换为 local-only。
+- JSON 备份导入成功后清除协调器的外部更新锁；导入内容仍标记为本地待推送，用户必须重新读取云端 revision 后再推送。
+- Auth 状态事件在协调器已有刷新任务时登记后续刷新，避免登录/退出与慢网络请求重叠时丢失状态更新。
+- Realtime 与轮询回调绑定建立时的用户 ID；账号切换后丢弃旧用户未完成的响应，避免旧会话 revision 污染新会话状态。
