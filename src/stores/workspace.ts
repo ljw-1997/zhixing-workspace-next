@@ -71,7 +71,7 @@ export interface LedgerTransactionInput {
 }
 
 function hasInvalidFingerprint(value: unknown): boolean {
-  return typeof value !== 'string' || !/^[a-f0-9]{8}:[0-9]+$/i.test(value);
+  return typeof value !== 'string' || !value.trim();
 }
 
 const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
