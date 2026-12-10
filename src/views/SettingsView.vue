@@ -13,6 +13,7 @@ import {
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
 import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
+import { prepareWorkspaceMediaForCloud } from '../services/workspaceMediaSyncService';
 import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
@@ -239,18 +240,35 @@ async function pushLocal() {
   clearMessages(); busy.value = true;
   try {
     const snapshot = structuredClone(store.workspace);
-    const snapshotFingerprint = workspaceFingerprint(snapshot);
-    const result = await pushWorkspaceWithRetry(snapshot, remoteRevision.value);
+    const prepared = await prepareWorkspaceMediaForCloud(snapshot, (progress) => {
+      notice.value = progress.message;
+    });
+    const result = await pushWorkspaceWithRetry(prepared.state, remoteRevision.value);
     if (result.status === 'conflict') {
       remoteRevision.value = null;
       remoteUpdatedAt.value = result.current?.updated_at || '';
       markRemoteWorkspaceConflict(result.current?.revision ?? null, result.current?.updated_at || '');
-      notice.value = '检测到云端 revision 冲突，未覆盖云端数据。请重新读取云端版本并人工比较后再决定。';
+      notice.value = '检测到云端 revision 冲突，未覆盖云端数据。已上传的附件仍保留在云端核验队列；请重新读取云端版本并人工比较后再决定。';
     } else {
-      acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, snapshotFingerprint);
+      let localReferencesRewritten = !prepared.changed;
+      let localRewriteError = '';
+      if (prepared.changed) {
+        try {
+          await store.applyMediaReferenceRewrite(prepared.state, prepared.originalFingerprint);
+          localReferencesRewritten = workspaceFingerprint(store.workspace) === prepared.fingerprint;
+        } catch (cause) {
+          localRewriteError = (cause as Error).message || '本地引用替换未能完成。';
+        }
+      }
+      acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, prepared.fingerprint);
       remoteRevision.value = syncState.value.remoteRevision ?? result.revision;
       remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || result.updatedAt;
-      notice.value = `本地工作区已推送成功，云端 revision 更新为 ${result.revision}。`;
+      const mediaSummary = prepared.mediaStats.localObjects
+        ? `附件 ${prepared.mediaStats.uploadedObjects} 个新上传、${prepared.mediaStats.reusedObjects} 个按二进制校验复用。`
+        : '';
+      notice.value = localReferencesRewritten
+        ? `本地工作区已推送成功，云端 revision 更新为 ${result.revision}。 ${mediaSummary}${prepared.changed ? '本地媒体引用已切换为云端地址；原始 IndexedDB 附件保留用于离线和恢复。' : ''}`
+        : `云端已确认 revision ${result.revision}，但本地媒体引用尚未替换；本地数据与附件原件均已保留。请重新读取云端版本后再同步。${localRewriteError ? '原因：' + localRewriteError : ''}`;
     }
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
