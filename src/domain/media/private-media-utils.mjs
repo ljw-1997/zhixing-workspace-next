@@ -72,10 +72,12 @@ export function isSupportedPrivateMediaMime(value) {
 
 export function getPrivateMediaExtension(mimeValue, fileName = '') {
   const mime = normalizePrivateMediaMime(mimeValue);
+  // Preserve V21.2.10's canonical extension mapping for MIME types it knows
+  // (for example, image/jpeg always maps to .jpg, regardless of a .jpeg name).
+  const canonical = MIME_TO_EXTENSION[mime];
+  if (canonical) return canonical;
   const extension = String(fileName || '').toLowerCase().match(/\.([a-z0-9]{1,10})$/)?.[1] || '';
-  if (extension && EXTENSION_TO_MIME[extension] === mime) return extension;
-  if (extension && !MIME_TO_EXTENSION[mime]) return extension;
-  return MIME_TO_EXTENSION[mime] || extension || 'bin';
+  return extension || 'bin';
 }
 
 export function buildPrivateMediaObjectPath(ownerId, objectId, mime, fileName = '') {
