@@ -130,3 +130,10 @@ test('a successful JSON import clears the external-change coordinator lock', () 
   assert.match(handler, /await store\.importJson\(raw\)/);
   assert.match(handler, /acknowledgeExternalWorkspaceImport\(\)/);
 });
+
+
+test('revision reads verify the active Supabase user before applying metadata or snapshots', () => {
+  assert.match(coordinator, /const currentUser = await getSignedInUser\(\)/);
+  assert.match(coordinator, /currentUser\.id\.toLowerCase\(\) !== expectedUserId\.toLowerCase\(\)/);
+  assert.match(coordinator, /full\.user_id\.toLowerCase\(\) === expectedUserId\.toLowerCase\(\)/);
+});
