@@ -51,7 +51,7 @@ Vue Views
 - 显式导入完整 ZIP：复用旧版无压缩 ZIP32 读取器校验中央目录、CRC32、路径边界与条目布局；严格核对 manifest 与实际媒体引用。恢复媒体先进入本地 IndexedDB 或当前 Supabase 用户的私有 Bucket，随后以预先检查的 Workspace fingerprint 做原子替换；替换和 Recovery 快照在同一 IndexedDB 事务中提交。失败时只回收本次新建的暂存对象，不删除去重命中的既有媒体。
 - 显式拉取云端：先读取远端，再经用户确认，以本地快照保护后替换。
 - 显式推送云端：必须读取已检查的 `revision`；更新时 `WHERE user_id = 当前用户 AND revision = expectedRevision`。如果 Realtime 收到更新事件，已检查的 revision 失效，需要重新读取。
-- 新 Vue 同步服务在发现 `indexeddb-media://`、`data:` 或 `blob:` 本地/内嵌媒体引用时拒绝推送，因为它当前只同步 JSON、不负责上传媒体二进制；必须先通过旧版完整工作台同步附件，再拉取转换后的云端快照。
+- 底层 `supabaseWorkspaceService.pushWorkspaceWithRevision` 仍拒绝 `indexeddb-media://`、`data:` 或 `blob:` 引用。Vue 设置页的手动推送会先调用 `workspaceMediaSyncService` 上传媒体、重写固定快照并做 owner 校验，再把纯云端引用 JSON 交给该 CAS 方法。自动推送仍未启用。
 
 ## 四、为什么保留旧版运行时
 
@@ -70,7 +70,7 @@ Vue Views
 
 ## 六、目前没有宣称完成的事项
 
-新架构已迁移日常记录、记账、资源收藏、知识库、本地与云端只读媒体盘点和完整 ZIP 备份/恢复。历史媒体自动回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由 `public/legacy/` 承接。媒体盘点只提供“未发现引用、待人工复核”，不会自动删除对象。
+新架构已迁移日常记录、记账、资源收藏、知识库、本地与云端只读媒体盘点、完整 ZIP 备份/恢复，以及 Vue 手动推送时的媒体准备与引用替换。媒体自动同步、持久待核验对象的实际回收、Supabase Storage 孤儿对象清理/重试仍由 `public/legacy/` 承接。媒体盘点只提供“未发现引用、待人工复核”，不会自动删除对象。
 
 
 ## 七、Sync Coordinator（阶段九）

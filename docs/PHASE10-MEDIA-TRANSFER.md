@@ -1,10 +1,13 @@
-# Phase 10 — 统一媒体传输基础层（第一切片）
+# Phase 10 — 统一媒体传输与同步
 
 ## 本阶段目标
 
 把新版 Vue 工作台内散落在知识媒体上传、签名 URL、云端附件下载中的 Supabase Storage 访问，收敛到一个 owner-scoped transport。先统一鉴权、对象命名、幂等核验和 MIME/大小校验，再分阶段迁移本地 IndexedDB 媒体同步和回收流程。
 
-## 本切片交付
+## Phase 10.1 — 共享私有 Storage 传输层
+
+已交付：
+
 
 新增：
 
@@ -22,7 +25,20 @@
 - 新旧工作区媒体引用协议保持不变：`indexeddb-media://<uuid>` 与 `supabase-storage://knowledge-media/<owner-uuid>/<object-name>`。
 - 当前切片不调用 Storage `.remove()`，不执行 Storage 清理，不修改 Supabase Schema、Bucket、RLS 或现有云端数据。
 
-## 明确尚未迁移的流程
+## Phase 10.2 — Vue 媒体感知手动推送
+
+已交付：
+
+- `src/services/workspaceMediaSyncService.ts`：按 Workspace V5 中的真实富文本媒体引用收集本地 IndexedDB 和旧版 data URL 附件；对当前用户的云端引用执行 owner 校验。
+- 本地媒体 UUID 被用作确定性 Storage 对象 ID；旧版 ZIP MIME 别名规范化；上传并发上限为 2。
+- 每个候选 Storage 对象在上传前写入当前用户隔离的持久核验队列；队列按对象单独存 key，避免跨标签页共享 JSON 队列的读改写覆盖。
+- Settings 手动推送先准备媒体和重写快照，再调用已有 revision CAS；只有 CAS 成功后才以本地 fingerprint CAS 替换本地引用。
+- 新增的 `applyMediaReferenceRewrite` 为原本地版本保存 Recovery snapshot，并保留 Undo 队列。原 IndexedDB Blob 不删除。
+- 上传中断、队列候选、CAS 冲突或本地状态发生变化时，源附件继续保留；持久队列等待后续只读引用核验。
+
+本阶段仍是**手动推送**，没有新增自动推送、自动拉取、Storage 删除或本地 Blob 清理。底层 `supabaseWorkspaceService.pushWorkspaceWithRevision` 仍只接受已经转换完成的 JSON；Settings 页面负责先调用媒体准备服务。旧版 V21.2.10 的自动媒体同步入口仍保留。
+
+## 尚未迁移的流程
 
 本切片**没有**替换 V21.2.10 的成熟工作区同步上传管线。旧版 `public/legacy/sync-client.js` 仍负责：
 
@@ -32,11 +48,10 @@
 4. 只有云端工作区 revision CAS 确认成功后才更新本机引用；
 5. 上传中断或 CAS 失败时，将对象放入待核验队列；后续必须按当前工作区引用重新核验，不能立即删除。
 
-新版 `supabaseWorkspaceService.ts` 仍然拒绝含 `indexeddb-media://`、`data:`、`blob:` 的纯 JSON 云端推送。不能仅因传输底层已统一就移除这道保护。
+底层 `supabaseWorkspaceService.ts` 仍然拒绝含 `indexeddb-media://`、`data:`、`blob:` 的纯 JSON 云端推送；Vue 设置页现在先调用 Phase 10.2 媒体准备服务，再把已转换的工作区提交给该 JSON CAS 方法。不能移除底层 fail-closed 保护。
 
 ## 后续切片顺序
 
-- **Phase 10.2：** 将旧版“本地媒体准备 → 有界并发上传 → 引用映射 → CAS 确认”抽为可测试的 Vue service，并加入待核验对象持久队列。
 - **Phase 10.3：** 统一云端恢复时的媒体 staging、引用重写和本地 IndexedDB 保存，保证中途失败可以回滚且不丢失原对象。
 - **Phase 10.4：** 在两套客户端通过多标签页、多设备、断网、CAS 冲突和恢复测试后，再评估旧版媒体同步代码退役；清理/删除仍需单独授权和二次复检。
 
