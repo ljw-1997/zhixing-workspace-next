@@ -242,7 +242,7 @@ function notifyEmbeddedSyncLocalSave(){
  catch(error){console.warn('[ZhixingWorkspace] Local data was saved, but the sync notification failed.',error);}
 }
 function save(){
- if(externalWorkspaceUpdatePending){showToast('检测到其他标签页或新版知行台已保存更新。为防止旧数据覆盖新数据，本次保存已阻止；请先导出未提交草稿，再刷新此页加载最新共享快照。');return false;}
+ if(typeof externalWorkspaceUpdatePending!=='undefined'&&externalWorkspaceUpdatePending){showToast('检测到其他标签页或新版知行台已保存更新。为防止旧数据覆盖新数据，本次保存已阻止；请先导出未提交草稿，再刷新此页加载最新共享快照。');return false;}
  if(workspaceRecovery.active){showToast('本地数据处于恢复保护模式，已阻止保存，避免覆盖原始数据。请先导入有效备份或明确重置。');return false;}
  let serialized;
  try{serialized=JSON.stringify(state);}
