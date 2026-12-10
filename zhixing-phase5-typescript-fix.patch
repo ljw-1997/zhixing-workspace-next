@@ -1,0 +1,54 @@
+diff --git a/src/components/knowledge/KnowledgeEditor.vue b/src/components/knowledge/KnowledgeEditor.vue
+index 0cab65a..88078ce 100644
+--- a/src/components/knowledge/KnowledgeEditor.vue
++++ b/src/components/knowledge/KnowledgeEditor.vue
+@@ -5,7 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
+ import Link from '@tiptap/extension-link';
+ import Underline from '@tiptap/extension-underline';
+ import Highlight from '@tiptap/extension-highlight';
+-import Table from '@tiptap/extension-table';
++import { Table } from '@tiptap/extension-table';
+ import TableRow from '@tiptap/extension-table-row';
+ import TableHeader from '@tiptap/extension-table-header';
+ import TableCell from '@tiptap/extension-table-cell';
+diff --git a/src/components/knowledge/knowledgeExtensions.ts b/src/components/knowledge/knowledgeExtensions.ts
+index 940d9b4..a6840f9 100644
+--- a/src/components/knowledge/knowledgeExtensions.ts
++++ b/src/components/knowledge/knowledgeExtensions.ts
+@@ -1,5 +1,5 @@
+ import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
+-import TextStyle from '@tiptap/extension-text-style';
++import { TextStyle } from '@tiptap/extension-text-style';
+ import { resolveKnowledgeMediaReference, downloadKnowledgeMedia } from '../../services/knowledgeMediaRepository';
+ 
+ const SAFE_TEXT_COLORS = new Set(['#34463a', '#b42318', '#d97706', '#15803d', '#1d4ed8', '#7e22ce', '#64748b']);
+@@ -223,7 +223,7 @@ export const KnowledgeImage = Node.create({
+   },
+   addNodeView() {
+     const editor = this.editor;
+-    return ({ node, updateAttributes }) => {
++    return ({ node, getPos }) => {
+       let currentNode = node;
+       let disposed = false;
+       let resizeFrame = 0;
+@@ -271,7 +271,19 @@ export const KnowledgeImage = Node.create({
+           const width = Math.max(100, Math.min(1200, Math.round(dom.getBoundingClientRect().width)));
+           const height = Math.max(70, Math.min(900, Math.round(dom.getBoundingClientRect().height)));
+           if (Math.abs(width - Number(currentNode.attrs.width)) > 1 || Math.abs(height - Number(currentNode.attrs.height)) > 1) {
+-            updateAttributes({ width, height });
++            // NodeViewRendererProps exposes getPos(), not updateAttributes().
++            // Read the current node at its live position before dispatching so a
++            // resize cannot overwrite newer attributes from another transaction.
++            const position = getPos();
++            if (typeof position !== 'number') return;
++            const latestNode = editor.state.doc.nodeAt(position);
++            if (!latestNode || latestNode.type.name !== 'knowledgeImage') return;
++            const transaction = editor.state.tr.setNodeMarkup(position, undefined, {
++              ...latestNode.attrs,
++              width,
++              height,
++            });
++            editor.view.dispatch(transaction);
+           }
+         });
+       };

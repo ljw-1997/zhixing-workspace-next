@@ -1,0 +1,73 @@
+diff --git a/src/domain/knowledge/knowledge-html.ts b/src/domain/knowledge/knowledge-html.ts
+--- a/src/domain/knowledge/knowledge-html.ts
++++ b/src/domain/knowledge/knowledge-html.ts
+@@ -164,16 +164,23 @@
+     image.setAttribute(reference.startsWith('indexeddb-media:') ? 'media-ref' : 'storage-ref', reference);
+     image.setAttribute('src', mediaPlaceholder);
+   });
++  // Use per-anchor HTTPS placeholders and an in-memory map. Custom URI schemes
++  // are not accepted by DOMPurify in every browser/parser combination, and
++  // non-standard attributes can be discarded during parsing. The placeholder
++  // is safe to sanitize, unique per anchor, and never escapes this function.
++  const attachmentReferences = new Map<string, { reference: string; filename: string; title: string }>();
++  let attachmentIndex = 0;
+   sourceDocument.body.querySelectorAll('a.rich-attachment[download]').forEach((anchorElement) => {
+     const anchor = anchorElement as HTMLAnchorElement;
+     const reference = anchor.getAttribute('data-media-ref') || anchor.getAttribute('data-storage-ref') || anchor.getAttribute('href') || '';
+     if (!SAFE_MEDIA_REF.test(reference)) return;
+-    anchor.setAttribute(reference.startsWith('indexeddb-media:') ? 'media-ref' : 'storage-ref', reference);
+-    // DOMPurify may drop a non-standard scheme from href even when a temporary
+-    // HTTPS URL is supplied (for example when an imported download anchor is
+-    // normalized by the browser). Keep the validated opaque reference in an
+-    // explicitly allow-listed attribute and restore href only after sanitizing.
+-    anchor.removeAttribute('href');
++    const placeholder = `https://knowledge-media.invalid/__zhixing_attachment_${attachmentIndex++}__`;
++    attachmentReferences.set(placeholder, {
++      reference,
++      filename: anchor.getAttribute('download') || '附件',
++      title: anchor.getAttribute('title') || '',
++    });
++    anchor.setAttribute('href', placeholder);
+   });
+   const sanitized = DOMPurify.sanitize(sourceDocument.body.innerHTML, {
+     ALLOWED_TAGS,
+@@ -211,17 +218,23 @@
+       }
+     } else if (element.tagName === 'A') {
+       const anchor = element as HTMLAnchorElement;
+-      const isAttachment = element.classList.contains('rich-attachment') && element.hasAttribute('download');
+-      const reference = anchor.getAttribute('media-ref') || anchor.getAttribute('storage-ref')
+-        || anchor.getAttribute('data-media-ref') || anchor.getAttribute('data-storage-ref') || anchor.getAttribute('href') || '';
++      const sanitizedHref = anchor.getAttribute('href') || '';
++      const attachment = attachmentReferences.get(sanitizedHref);
++      const isAttachment = Boolean(attachment)
++        || (element.classList.contains('rich-attachment') && element.hasAttribute('download'));
++      const reference = attachment?.reference || anchor.getAttribute('media-ref') || anchor.getAttribute('storage-ref')
++        || anchor.getAttribute('data-media-ref') || anchor.getAttribute('data-storage-ref') || sanitizedHref;
+       anchor.removeAttribute('media-ref');
+       anchor.removeAttribute('storage-ref');
+       if (isAttachment) {
+         if (!(SAFE_MEDIA_REF.test(reference) || SAFE_DATA_ATTACHMENT.test(reference) || isSafeRemoteAttachment(reference))) anchor.replaceWith(...Array.from(anchor.childNodes));
+         else {
++          anchor.classList.add('rich-attachment');
+           anchor.setAttribute('href', reference);
+           if (SAFE_MEDIA_REF.test(reference)) anchor.setAttribute(reference.startsWith('indexeddb-media:') ? 'data-media-ref' : 'data-storage-ref', reference);
+-          anchor.setAttribute('download', String(anchor.getAttribute('download') || '附件').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180));
++          const filename = attachment?.filename || anchor.getAttribute('download') || '附件';
++          anchor.setAttribute('download', String(filename).replace(/[\\/:*?"<>|]/g, '_').slice(0, 180));
++          if (attachment?.title) anchor.setAttribute('title', attachment.title);
+           anchor.setAttribute('contenteditable', 'false');
+         }
+       } else if (!SAFE_LINK.test(reference)) {
+diff --git a/src/domain/knowledge/knowledge-html.test.ts b/src/domain/knowledge/knowledge-html.test.ts
+--- a/src/domain/knowledge/knowledge-html.test.ts
++++ b/src/domain/knowledge/knowledge-html.test.ts
+@@ -26,6 +26,8 @@
+     const output = sanitizeKnowledgeHtml(html);
+     expect(output).toContain(cloudRef);
+     expect(output).toContain('download="manual.pdf"');
++    expect(output).toContain('class="rich-attachment"');
++    expect(output).not.toContain('knowledge-media.invalid');
+     expect(output).not.toContain('evil.example');
+   });
+ 

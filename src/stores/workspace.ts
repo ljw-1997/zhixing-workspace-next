@@ -1,10 +1,11 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { WorkspaceV5, DailyRecord, ResourceItem, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
+import type { WorkspaceV5, DailyRecord, ResourceItem, KnowledgeNote, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
 import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
+import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
 import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
@@ -44,6 +45,21 @@ export interface ResourceUndoEntry {
   expiresAt: number;
 }
 
+export interface KnowledgeNoteInput {
+  title: string;
+  category?: string;
+  content: string;
+}
+
+export interface KnowledgeUndoEntry {
+  id: string;
+  label: string;
+  note: KnowledgeNote;
+  index: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface LedgerTransactionInput {
   type: LedgerType;
   date: string;
@@ -56,8 +72,10 @@ export interface LedgerTransactionInput {
 
 const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
 const RESOURCE_UNDO_KEY = 'zhixing-workspace-next.resource-delete-undo.v1';
+const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
 const RECORD_UNDO_WINDOW_MS = 10_000;
 const RESOURCE_UNDO_WINDOW_MS = 10_000;
+const KNOWLEDGE_UNDO_WINDOW_MS = 10_000;
 function createId(prefix: string): string {
   const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -83,6 +101,15 @@ function persistResourceUndoQueue(entries: ResourceUndoEntry[]): void {
   }
 }
 
+function persistKnowledgeUndoQueue(entries: KnowledgeUndoEntry[]): void {
+  try {
+    if (!entries.length) sessionStorage.removeItem(KNOWLEDGE_UNDO_KEY);
+    else sessionStorage.setItem(KNOWLEDGE_UNDO_KEY, JSON.stringify(entries.slice(-40)));
+  } catch {
+    // The undo action remains available in memory if sessionStorage is unavailable.
+  }
+}
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspace = ref<WorkspaceV5>(defaultWorkspace());
   const initialized = ref(false);
@@ -95,8 +122,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const legacyMirrorError = ref('');
   const recordUndoItems = ref<RecordUndoEntry[]>([]);
   const resourceUndoItems = ref<ResourceUndoEntry[]>([]);
+  const knowledgeUndoItems = ref<KnowledgeUndoEntry[]>([]);
   const undoTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const resourceUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const knowledgeUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const counts = computed(() => ({
     records: workspace.value.records.length,
@@ -215,6 +244,56 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistResourceUndoQueue([]);
   }
 
+  function removeKnowledgeUndoEntry(id: string) {
+    const timer = knowledgeUndoTimers.get(id);
+    if (timer) clearTimeout(timer);
+    knowledgeUndoTimers.delete(id);
+    knowledgeUndoItems.value = knowledgeUndoItems.value.filter((entry) => entry.id !== id);
+    persistKnowledgeUndoQueue(knowledgeUndoItems.value);
+  }
+
+  function scheduleKnowledgeUndoExpiry(entry: KnowledgeUndoEntry) {
+    const previous = knowledgeUndoTimers.get(entry.id);
+    if (previous) clearTimeout(previous);
+    const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
+    knowledgeUndoTimers.set(entry.id, setTimeout(() => removeKnowledgeUndoEntry(entry.id), delay));
+  }
+
+  function restoreKnowledgeUndoQueue() {
+    let parsed: unknown;
+    try {
+      const raw = sessionStorage.getItem(KNOWLEDGE_UNDO_KEY);
+      if (!raw) return;
+      parsed = JSON.parse(raw);
+    } catch {
+      try { sessionStorage.removeItem(KNOWLEDGE_UNDO_KEY); } catch { /* storage may be disabled */ }
+      return;
+    }
+    if (!Array.isArray(parsed)) return;
+    const now = Date.now();
+    const existingIds = new Set(workspace.value.notes.map((note) => note.id));
+    const restored = parsed.filter((entry): entry is KnowledgeUndoEntry =>
+      Boolean(entry)
+      && typeof entry.id === 'string'
+      && entry.note && typeof entry.note.id === 'string'
+      && typeof entry.note.title === 'string'
+      && typeof entry.note.content === 'string'
+      && Number.isInteger(entry.index) && entry.index >= 0
+      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
+      && !existingIds.has(entry.note.id),
+    ).slice(-40);
+    knowledgeUndoItems.value = restored;
+    persistKnowledgeUndoQueue(restored);
+    restored.forEach(scheduleKnowledgeUndoExpiry);
+  }
+
+  function clearKnowledgeUndoQueue() {
+    knowledgeUndoItems.value = [];
+    knowledgeUndoTimers.forEach((timer) => clearTimeout(timer));
+    knowledgeUndoTimers.clear();
+    persistKnowledgeUndoQueue([]);
+  }
+
   async function loadSavedRow() {
     const row = await getWorkspaceRow();
     if (row) updateFromRow(row);
@@ -235,6 +314,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       initialized.value = true;
       restoreRecordUndoQueue();
       restoreResourceUndoQueue();
+      restoreKnowledgeUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message || '工作区初始化失败。';
     } finally {
@@ -258,6 +338,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.clear();
       persistUndoQueue([]);
       clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -279,6 +360,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.clear();
       persistUndoQueue([]);
       clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -300,6 +382,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.clear();
       persistUndoQueue([]);
       clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -507,6 +590,85 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return restored;
   }
 
+  async function createKnowledgeNote(input: KnowledgeNoteInput): Promise<KnowledgeNote> {
+    const clean = normalizeKnowledgeNoteInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const note: KnowledgeNote = {
+        id: createId('knowledge-note'),
+        ...clean,
+        createdAt: now,
+        custom: true,
+      };
+      draft.notes.unshift(note);
+      return note;
+    });
+  }
+
+  async function updateKnowledgeNote(
+    id: string,
+    input: KnowledgeNoteInput,
+    expectedNote?: KnowledgeNote,
+  ): Promise<KnowledgeNote> {
+    const clean = normalizeKnowledgeNoteInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const index = draft.notes.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这张知识卡片已不存在，请刷新列表后重试。');
+      const current = draft.notes[index];
+      if (expectedNote && JSON.stringify(current) !== JSON.stringify(expectedNote)) {
+        throw new Error('这张知识卡片已在其他页面或标签页中发生变化。为避免覆盖，请重新打开最新卡片再编辑。');
+      }
+      const updated: KnowledgeNote = {
+        ...current,
+        ...clean,
+        id: current.id,
+        ...(current.createdAt ? { createdAt: current.createdAt } : { createdAt: now }),
+        updatedAt: now,
+      };
+      draft.notes[index] = updated;
+      return updated;
+    });
+  }
+
+  async function deleteKnowledgeNote(id: string): Promise<KnowledgeUndoEntry> {
+    const removed = await commitMutation((draft) => {
+      const index = draft.notes.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这张知识卡片已不存在。');
+      const [note] = draft.notes.splice(index, 1);
+      return { note, index };
+    });
+    const now = Date.now();
+    const entry: KnowledgeUndoEntry = {
+      id: createId('undo-knowledge'),
+      label: removed.note.title || '未命名知识卡片',
+      note: removed.note,
+      index: removed.index,
+      createdAt: now,
+      expiresAt: now + KNOWLEDGE_UNDO_WINDOW_MS,
+    };
+    knowledgeUndoItems.value = [...knowledgeUndoItems.value, entry].slice(-40);
+    persistKnowledgeUndoQueue(knowledgeUndoItems.value);
+    scheduleKnowledgeUndoExpiry(entry);
+    return entry;
+  }
+
+  async function undoDeleteKnowledgeNote(id: string): Promise<boolean> {
+    const entry = knowledgeUndoItems.value.find((item) => item.id === id);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      if (entry) removeKnowledgeUndoEntry(id);
+      return false;
+    }
+    const restored = await commitMutation((draft) => {
+      if (draft.notes.some((note) => note.id === entry.note.id)) return false;
+      const index = Math.min(entry.index, draft.notes.length);
+      draft.notes.splice(index, 0, entry.note);
+      return true;
+    });
+    removeKnowledgeUndoEntry(id);
+    return restored;
+  }
+
   async function createLedgerTransaction(input: LedgerTransactionInput): Promise<LedgerTransaction> {
     const clean = normalizeLedgerTransactionInput(input);
     const now = new Date().toISOString();
@@ -707,10 +869,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
-    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems,
+    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
     init, refreshFromLegacy, importJson, applyRemote,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
+    createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
     createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
     saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
     saveLedgerCategory, deleteLedgerCategory,

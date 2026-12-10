@@ -1,0 +1,2310 @@
+diff --git a/PHASE5-APPLY.md b/PHASE5-APPLY.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5fafcfb1eb10482158ad45a6efcf111609ca2d7
+--- /dev/null
++++ b/PHASE5-APPLY.md
+@@ -0,0 +1,65 @@
++# 第五阶段集成说明：知识库迁移
++
++本包以 `main` 上第四阶段 `feat: migrate resources module to Vue` 为基线。
++
++## 集成方式
++
++请先备份当前工程，然后在项目根目录解压 `zhixing-phase5-knowledge-overlay.zip`，保持 ZIP 内目录层级并允许覆盖同名文件。不要删除 `public/legacy/`，也不要删除旧版入口。
++
++ZIP 中的 `src/stores/workspace.ts` 是包含此前阶段完整功能的 Store 文件，不是代码片段；请整文件覆盖，不要手动只复制知识库方法。
++
++## 文件变更
++
++### 覆盖原有文件
++
++- `README.md`
++- `index.html`（在 Vue 主入口前加载旧版共享的 `media-store.js`）
++- `src/app/router.ts`
++- `src/stores/workspace.ts`
++- `src/styles/main.css`
++- `src/types/legacy-globals.d.ts`
++
++### 新增文件
++
++- `PHASE5-APPLY.md`
++- `docs/PHASE5-KNOWLEDGE.md`
++- `src/domain/knowledge/knowledge-utils.mjs`
++- `src/domain/knowledge/knowledge-utils.d.mts`
++- `src/domain/knowledge/knowledge-html.ts`
++- `src/domain/knowledge/knowledge-html.test.ts`
++- `src/components/knowledge/KnowledgeEditor.vue`
++- `src/components/knowledge/knowledgeExtensions.ts`
++- `src/services/knowledgeMediaRepository.ts`
++- `src/views/KnowledgeView.vue`
++- `tests/knowledge-domain.test.mjs`
++- `tests/knowledge-store-contract.test.mjs`
++
++## 本地验证
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++必须五项全部通过后再提交。
++
++## 提交到 GitHub
++
++```bash
++git status
++git add -A
++git commit -m "feat: migrate knowledge module to Vue"
++git push origin main
++```
++
++推送后检查 GitHub Actions 的 `Verify and deploy` 工作流为成功，再检查 Pages 上的 `/knowledge`。不要在 CI 失败时合并/发布；将失败日志和具体文件行号一起检查。
++
++## 数据与兼容说明
++
++- 不改变 Workspace Schema V5，不新增 Supabase 表。
++- 使用现有私有 `knowledge-media` Bucket 和现有本地 IndexedDB 媒体库。
++- 每个文件最大 50 MiB；保存的富文本只包含稳定媒体引用，不把新文件编码成 Base64 写入工作区。
++- 旧版 ZIP 备份/恢复、历史媒体整理与 Storage 清理入口继续保留在 V21.2.10 完整工作台。
+diff --git a/README.md b/README.md
+index a0ad7f1045c9efa27a048e449fb1e3ab924cf588..0aba64dc69892e64cad9309a85a3a09e7d62aecf 100644
+--- a/README.md
++++ b/README.md
+@@ -24,21 +24,23 @@
+ - 日常记录：月历、月份切换、日期跳转、领域筛选、统计、当天记录、详情、新增、编辑、删除及 10 秒撤销。
+ - 记账：交易新增/编辑/删除，记账人、事项模板和收支类别管理；支持月份/季度/全部时间、收支类型、记账人筛选，以及类别分布、人员贡献和近六个月趋势。
+ - 资源收藏：新增、编辑、删除与详情查看；支持安全打开外部链接、重复 URL 拦截、全文检索、分类/标签筛选和 10 秒删除撤销。
++- 知识库：知识卡片新增、编辑、分组筛选、全文搜索、详情阅读和 10 秒删除撤销；Tiptap 富文本保留旧版字体/字号/颜色/高亮/对齐/缩进/列表/链接/表格工具，并支持图片和附件稳定引用。
+ - 本地数据通过 Dexie 事务写入，Schema v5 严格校验；资源、日常记录和记账均使用统一的 IndexedDB 事务写入边界。
+ - 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
+ 
+ ### 仍由旧版完整模块承接
+ 
+-- 知识库 Tiptap 富文本编辑体验、图片/附件上传、清理与预览。
+-- 完整 ZIP 媒体备份/恢复、媒体迁移及高级同步管理。
++- 完整 ZIP 媒体备份/恢复、历史附件迁移与回收重试、高级同步管理。
++- 知识库历史媒体的完整生命周期清理仍由旧版工作台承接；新版取消编辑时会清理本次未保存上传，已保存附件不会被激进回收。
+ 
+-旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。尚未迁移的知识库、附件和高级数据管理功能仍由旧版入口承接，不会因为资源收藏迁移而被删除。
++旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。尚未迁移的 ZIP 备份/恢复、历史附件清理和高级数据管理功能仍由旧版入口承接。
+ 
+ 迁移记录：
+ - [阶段状态](docs/PHASE1-STATUS.md)
+ - [日常记录迁移说明](docs/PHASE2-RECORDS.md)
+ - [记账迁移说明](docs/PHASE3-LEDGER.md)
+ - [资源收藏迁移说明](docs/PHASE4-RESOURCES.md)
++- [知识库迁移说明](docs/PHASE5-KNOWLEDGE.md)
+ 
+ ## 本地运行与检查
+ 
+diff --git a/docs/PHASE5-KNOWLEDGE.md b/docs/PHASE5-KNOWLEDGE.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea58dda2613f917fee27bf3d7e163d8944e44ed2
+--- /dev/null
++++ b/docs/PHASE5-KNOWLEDGE.md
+@@ -0,0 +1,39 @@
++# Phase 5 — Knowledge library migration
++
++## Scope
++
++The `/knowledge` route now uses the Vue knowledge library instead of the read-only collection view. It provides note creation, editing, detail reading, deletion with a 10-second undo window, category grouping/filtering, and search over note titles, categories, and extracted plain text.
++
++The V21.2.10 `KnowledgeNote` contract and Workspace Schema V5 remain unchanged. Rich content stays in `KnowledgeNote.content` as HTML; no table migration or new Supabase table is required.
++
++## Rich editor compatibility
++
++The editor is built on Tiptap and keeps the legacy formatting vocabulary: paragraph and H1–H4 styles, blockquote/code block, fonts, six font sizes, text colors, highlights, bold/italic/underline/strike, superscript/subscript, alignment, indentation, ordered/unordered lists, links, horizontal rules, configurable tables (1–12 rows and 1–8 columns), images, and downloadable attachments.
++
++Old `<font>` markup is converted to safe inline styles. The HTML sanitizer removes scripts, event handlers, embedded active content, unsafe URL schemes, and unsupported CSS while preserving known legacy formatting and stable media references. External `http(s)` images and attachment links remain readable for compatibility.
++
++## Media storage
++
++- One file is limited to 50 MiB; SVG/HTML/script content is not accepted as an embedded image/attachment.
++- When authenticated, files are uploaded to the existing private `knowledge-media` Supabase bucket using a user-scoped object path. The saved workspace stores an opaque `supabase-storage://` reference, not a public URL.
++- When signed out, the existing `public/legacy/media-store.js` IndexedDB repository is loaded before the Vue app and stores the binary. The note stores only an `indexeddb-media://` reference.
++- Signed storage downloads are generated on demand and cached for a bounded period; the owner UUID in a cloud reference must match the current authenticated user.
++- New uploads are leased during editing. Uploads inserted in an editor that is cancelled or detached before saving are discarded only after checking saved references, legacy mirror references, timestamps and cross-tab leases. Existing or reused media is never deleted by this draft cleanup path.
++
++## Deliberately retained legacy boundary
++
++The full V21.2.10 workbench remains available from the Vue knowledge page. It is still the supported interface for full ZIP media backup/restore, historical attachment migration and the legacy Storage cleanup/retry workflow. Phase 5 does not remove that path or automatically garbage-collect every historical media object removed from a saved note; cleanup of persisted objects remains conservative to avoid deleting media still referenced by another note, undo record, tab or device.
++
++## Validation
++
++Before merging/releasing, run:
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++The existing legacy regression suite is part of the gate; the new editor must not be treated as replacing the old workbench until browser-level parity tests cover rich formatting, upload cancellation, attachment download, media reference migration, ZIP restore and cross-device sync.
+diff --git a/index.html b/index.html
+index fc4bd87e97dd5b10093c5c503145699be1944fe5..66206646a4e4409352ba2af1cca8808d5d77b0b9 100644
+--- a/index.html
++++ b/index.html
+@@ -9,6 +9,7 @@
+   </head>
+   <body>
+     <div id="app"></div>
++    <script src="./legacy/media-store.js?v=21.2.10"></script>
+     <script type="module" src="/src/main.ts"></script>
+   </body>
+ </html>
+diff --git a/src/app/router.ts b/src/app/router.ts
+index f589b1cfbf761d95470eeb36cf3787a1651e2399..106d749f6514173a116b5ae6bab68dd55400ac8b 100644
+--- a/src/app/router.ts
++++ b/src/app/router.ts
+@@ -3,6 +3,7 @@ import DashboardView from '../views/DashboardView.vue';
+ import RecordsView from '../views/RecordsView.vue';
+ import CollectionView from '../views/CollectionView.vue';
+ import ResourcesView from '../views/ResourcesView.vue';
++import KnowledgeView from '../views/KnowledgeView.vue';
+ import LedgerView from '../views/LedgerView.vue';
+ import SettingsView from '../views/SettingsView.vue';
+ 
+@@ -12,7 +13,7 @@ export const router = createRouter({
+     { path: '/', name: 'dashboard', component: DashboardView, meta: { title: '总览' } },
+     { path: '/records', name: 'records', component: RecordsView, meta: { title: '日常记录' } },
+     { path: '/resources', name: 'resources', component: ResourcesView, meta: { title: '资源收藏' } },
+-    { path: '/knowledge', name: 'knowledge', component: CollectionView, props: { collection: 'notes', title: '知识库', description: '查看知识卡片内容；富文本编辑和附件管理暂由旧版兼容模块承接。' }, meta: { title: '知识库' } },
++    { path: '/knowledge', name: 'knowledge', component: KnowledgeView, meta: { title: '知识库' } },
+     { path: '/ledger', name: 'ledger', component: LedgerView, meta: { title: '记账' } },
+     { path: '/settings', name: 'settings', component: SettingsView, meta: { title: '设置与数据' } },
+     { path: '/:pathMatch(.*)*', redirect: '/' },
+diff --git a/src/components/knowledge/KnowledgeEditor.vue b/src/components/knowledge/KnowledgeEditor.vue
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cab65a14a6e5ebcc89cf7a408b652361c407e8c
+--- /dev/null
++++ b/src/components/knowledge/KnowledgeEditor.vue
+@@ -0,0 +1,341 @@
++<script setup lang="ts">
++import { computed, onBeforeUnmount, ref, watch } from 'vue';
++import { EditorContent, useEditor } from '@tiptap/vue-3';
++import StarterKit from '@tiptap/starter-kit';
++import Link from '@tiptap/extension-link';
++import Underline from '@tiptap/extension-underline';
++import Highlight from '@tiptap/extension-highlight';
++import Table from '@tiptap/extension-table';
++import TableRow from '@tiptap/extension-table-row';
++import TableHeader from '@tiptap/extension-table-header';
++import TableCell from '@tiptap/extension-table-cell';
++import {
++  KnowledgeAttachment, KnowledgeImage, KnowledgeSubscript, KnowledgeSuperscript,
++  KnowledgeTextAlign, KnowledgeTextStyle,
++} from './knowledgeExtensions';
++import { discardKnowledgeMediaReferences, leaseKnowledgeMediaReferences, releaseKnowledgeMediaLeases, uploadKnowledgeMedia } from '../../services/knowledgeMediaRepository';
++import { collectKnowledgeMediaReferences } from '../../domain/knowledge/knowledge-utils.mjs';
++
++const props = withDefaults(defineProps<{ modelValue: string; editable?: boolean; placeholder?: string }>(), {
++  editable: true,
++  placeholder: '在这里沉淀经验、方法、复盘或代码片段……',
++});
++const emit = defineEmits<{ 'update:modelValue': [value: string]; error: [message: string]; uploading: [value: boolean] }>();
++
++const refreshKey = ref(0);
++const imageInput = ref<HTMLInputElement | null>(null);
++const attachmentInput = ref<HTMLInputElement | null>(null);
++const uploading = ref(false);
++const uploadMessage = ref('');
++const activeToolbar = computed(() => refreshKey.value);
++const uploadedReferences = new Set<string>();
++const newlyCreatedReferences = new Map<string, number | undefined>();
++let uploadsCommitted = false;
++let disposed = false;
++let editorLeasedReferences = collectKnowledgeMediaReferences(props.modelValue || '');
++leaseKnowledgeMediaReferences(editorLeasedReferences);
++
++const editor = useEditor({
++  content: props.modelValue || '<p></p>',
++  editable: props.editable,
++  extensions: [
++    StarterKit.configure({
++      link: false,
++      underline: false,
++      heading: { levels: [1, 2, 3, 4] },
++    }),
++    Link.configure({ openOnClick: !props.editable, autolink: true, linkOnPaste: true, HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' } }),
++    Underline,
++    Highlight.configure({ multicolor: true }),
++    Table.configure({ resizable: true }),
++    TableRow,
++    TableHeader,
++    TableCell,
++    KnowledgeTextStyle,
++    KnowledgeTextAlign,
++    KnowledgeSuperscript,
++    KnowledgeSubscript,
++    KnowledgeImage,
++    KnowledgeAttachment,
++  ],
++  editorProps: {
++    attributes: {
++      class: 'knowledge-editor-surface',
++      role: 'textbox',
++      'aria-multiline': 'true',
++      'aria-label': '知识卡片正文',
++      'data-placeholder': props.placeholder,
++      spellcheck: 'true',
++    },
++  },
++  onUpdate: ({ editor: current }) => {
++    emit('update:modelValue', current.getHTML());
++    refreshKey.value++;
++  },
++  onSelectionUpdate: () => { refreshKey.value++; },
++  onTransaction: () => { refreshKey.value++; },
++});
++
++watch(() => props.editable, (value) => editor.value?.setEditable(value));
++watch(() => props.placeholder, (value) => {
++  editor.value?.setOptions({ editorProps: { attributes: { 'data-placeholder': value } } });
++});
++watch(() => props.modelValue, (value) => {
++  const nextReferences = collectKnowledgeMediaReferences(value || '');
++  const nextSet = new Set(nextReferences);
++  const previousSet = new Set(editorLeasedReferences);
++  leaseKnowledgeMediaReferences(nextReferences.filter((reference) => !previousSet.has(reference)));
++  releaseKnowledgeMediaLeases(editorLeasedReferences.filter((reference) => !nextSet.has(reference)));
++  editorLeasedReferences = nextReferences;
++  const current = editor.value;
++  if (!current || current.getHTML() === value) return;
++  current.commands.setContent(value || '<p></p>', { emitUpdate: false });
++});
++
++function run(action: () => void) {
++  if (!props.editable || !editor.value) return;
++  action();
++  refreshKey.value++;
++}
++function setBlock(value: string) {
++  run(() => {
++    if (value === 'paragraph') editor.value?.chain().focus().setParagraph().run();
++    else if (value === 'blockquote') editor.value?.chain().focus().toggleBlockquote().run();
++    else if (value === 'codeBlock') editor.value?.chain().focus().toggleCodeBlock().run();
++    else editor.value?.chain().focus().toggleHeading({ level: Number(value.replace('h', '')) as 1 | 2 | 3 | 4 }).run();
++  });
++}
++function setTextStyle(attribute: 'fontFamily' | 'fontSize' | 'color' | 'backgroundColor', value: string) {
++  run(() => {
++    const current = editor.value;
++    if (!current) return;
++    if (!value) current.chain().focus().setMark('textStyle', { [attribute]: null }).run();
++    else current.chain().focus().setMark('textStyle', { [attribute]: value }).run();
++  });
++}
++function setAlignment(value: string) {
++  if (!['left', 'center', 'right', 'justify'].includes(value)) return;
++  run(() => {
++    const current = editor.value;
++    if (!current) return;
++    const target = current.isActive('heading') ? 'heading' : 'paragraph';
++    current.chain().focus().updateAttributes(target, { textAlign: value }).run();
++  });
++}
++function changeIndent(delta: number) {
++  run(() => {
++    const current = editor.value;
++    if (!current) return;
++    const target = current.isActive('heading') ? 'heading' : 'paragraph';
++    const old = Number(current.getAttributes(target).indentLevel) || 0;
++    current.chain().focus().updateAttributes(target, { indentLevel: Math.max(0, Math.min(4, old + delta)) }).run();
++  });
++}
++function insertLink() {
++  const current = editor.value;
++  if (!current) return;
++  const previous = current.getAttributes('link').href as string | undefined;
++  const url = window.prompt('输入链接地址（https://…）', previous || 'https://');
++  if (url === null) return;
++  const clean = url.trim();
++  if (!/^https?:\/\//i.test(clean)) { emit('error', '链接只允许使用 http:// 或 https:// 地址。'); return; }
++  run(() => {
++    const chain = current.chain().focus();
++    if (current.state.selection.empty) {
++      const label = window.prompt('链接显示文字', clean) || clean;
++      chain.insertContent({
++        type: 'text',
++        text: label,
++        marks: [{ type: 'link', attrs: { href: clean, target: '_blank', rel: 'noopener noreferrer' } }],
++      }).run();
++    } else chain.setLink({ href: clean, target: '_blank', rel: 'noopener noreferrer' }).run();
++  });
++}
++function insertTable() {
++  const rowsInput = window.prompt('表格行数（1–12）', '3');
++  if (rowsInput === null) return;
++  const colsInput = window.prompt('表格列数（1–8）', '3');
++  if (colsInput === null) return;
++  const rows = Number(rowsInput);
++  const cols = Number(colsInput);
++  if (!Number.isInteger(rows) || rows < 1 || rows > 12 || !Number.isInteger(cols) || cols < 1 || cols > 8) {
++    emit('error', '表格行数需为 1–12 的整数，列数需为 1–8 的整数。');
++    return;
++  }
++  run(() => editor.value?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run());
++}
++function openFilePicker(kind: 'image' | 'attachment') {
++  if (uploading.value || !props.editable) return;
++  if (kind === 'image') imageInput.value?.click();
++  else attachmentInput.value?.click();
++}
++async function handleFileChange(event: Event, kind: 'image' | 'attachment') {
++  const input = event.target as HTMLInputElement;
++  const file = input.files?.[0];
++  input.value = '';
++  const currentEditor = editor.value;
++  if (!file || !currentEditor) return;
++  uploading.value = true;
++  emit('uploading', true);
++  uploadMessage.value = `正在保存 ${file.name || '文件'}…`;
++  try {
++    const uploaded = await uploadKnowledgeMedia(file, kind);
++    uploadedReferences.add(uploaded.reference);
++    if (uploaded.newlyCreated) newlyCreatedReferences.set(uploaded.reference, uploaded.lastReferencedAt);
++    if (disposed) {
++      if (uploaded.newlyCreated) await discardKnowledgeMediaReferences([uploaded.reference], { [uploaded.reference]: uploaded.lastReferencedAt });
++      else releaseKnowledgeMediaLeases([uploaded.reference]);
++      uploadedReferences.delete(uploaded.reference);
++      newlyCreatedReferences.delete(uploaded.reference);
++      return;
++    }
++    if (kind === 'image') {
++      const { width, height } = await imageDimensions(file);
++      if (disposed) {
++        if (uploaded.newlyCreated) await discardKnowledgeMediaReferences([uploaded.reference], { [uploaded.reference]: uploaded.lastReferencedAt });
++        else releaseKnowledgeMediaLeases([uploaded.reference]);
++        uploadedReferences.delete(uploaded.reference);
++        newlyCreatedReferences.delete(uploaded.reference);
++        return;
++      }
++      currentEditor.chain().focus().insertContent({
++        type: 'knowledgeImage',
++        attrs: { src: uploaded.reference, alt: uploaded.name, title: uploaded.name, width, height },
++      }).run();
++    } else {
++      currentEditor.chain().focus().insertContent({
++        type: 'knowledgeAttachment',
++        attrs: { href: uploaded.reference, fileName: uploaded.name, mime: uploaded.mime },
++      }).run();
++    }
++    uploadMessage.value = kind === 'image' ? '图片已插入正文' : '附件已插入正文';
++  } catch (cause) {
++    const message = (cause as Error)?.message || '文件上传失败。';
++    uploadMessage.value = message;
++    emit('error', message);
++  } finally {
++    uploading.value = false;
++    emit('uploading', false);
++    if (!disposed) {
++      window.setTimeout(() => { uploadMessage.value = ''; }, 4500);
++      refreshKey.value++;
++    }
++  }
++}
++function imageDimensions(file: File): Promise<{ width: number; height: number }> {
++  return new Promise((resolve) => {
++    const url = URL.createObjectURL(file);
++    const image = new Image();
++    image.onload = () => {
++      const naturalWidth = image.naturalWidth || 320;
++      const naturalHeight = image.naturalHeight || 220;
++      const scale = Math.min(1, 640 / naturalWidth, 520 / naturalHeight);
++      URL.revokeObjectURL(url);
++      resolve({ width: Math.max(100, Math.round(naturalWidth * scale)), height: Math.max(70, Math.round(naturalHeight * scale)) });
++    };
++    image.onerror = () => { URL.revokeObjectURL(url); resolve({ width: 320, height: 220 }); };
++    image.src = url;
++  });
++}
++function toolbarPressed(name: string): boolean {
++  void activeToolbar.value;
++  return Boolean(editor.value?.isActive(name));
++}
++function undo() { run(() => editor.value?.chain().focus().undo().run()); }
++function redo() { run(() => editor.value?.chain().focus().redo().run()); }
++
++function commitUploads(content: string) {
++  uploadsCommitted = true;
++  const retained = new Set(collectKnowledgeMediaReferences(content));
++  const allReferences = [...uploadedReferences];
++  const discarded = [...newlyCreatedReferences.keys()].filter((reference) => !retained.has(reference));
++  const stamps = Object.fromEntries(discarded.map((reference) => [reference, newlyCreatedReferences.get(reference)]));
++  uploadedReferences.clear();
++  newlyCreatedReferences.clear();
++  releaseKnowledgeMediaLeases(allReferences.filter((reference) => retained.has(reference)));
++  releaseKnowledgeMediaLeases(allReferences.filter((reference) => !discarded.includes(reference) && !retained.has(reference)));
++  if (discarded.length) {
++    void discardKnowledgeMediaReferences(discarded, stamps).catch((error) => {
++      console.error('[ZhixingKnowledge] Failed to clean up media removed before saving.', error);
++    });
++  }
++}
++
++async function discardPendingUploads() {
++  if (uploadsCommitted || !uploadedReferences.size) return;
++  const references = [...newlyCreatedReferences.keys()];
++  const allReferences = [...uploadedReferences];
++  const stamps = Object.fromEntries(references.map((reference) => [reference, newlyCreatedReferences.get(reference)]));
++  uploadedReferences.clear();
++  newlyCreatedReferences.clear();
++  try {
++    if (references.length) await discardKnowledgeMediaReferences(references, stamps);
++    releaseKnowledgeMediaLeases(allReferences.filter((reference) => !references.includes(reference)));
++  }
++  catch (error) { console.error('[ZhixingKnowledge] Failed to clean up an unsaved media upload.', error); }
++}
++
++defineExpose({ commitUploads, isUploading: () => uploading.value });
++
++onBeforeUnmount(() => {
++  disposed = true;
++  releaseKnowledgeMediaLeases(editorLeasedReferences);
++  editorLeasedReferences = [];
++  editor.value?.destroy();
++  void discardPendingUploads();
++});
++</script>
++
++<template>
++  <section class="knowledge-editor" :class="{ 'is-readonly': !editable }">
++    <div v-if="editable" class="knowledge-toolbar" role="toolbar" aria-label="知识正文格式工具">
++      <div class="knowledge-toolbar-row">
++        <select aria-label="段落样式" @change="setBlock(($event.target as HTMLSelectElement).value)">
++          <option value="paragraph">正文</option><option value="h1">标题 1</option><option value="h2">标题 2</option><option value="h3">标题 3</option><option value="h4">标题 4</option><option value="blockquote">引用</option><option value="codeBlock">代码段</option>
++        </select>
++        <select aria-label="字体" @change="setTextStyle('fontFamily', ($event.target as HTMLSelectElement).value)">
++          <option value="">默认字体</option><option value="Arial">Arial</option><option value="Microsoft YaHei">微软雅黑</option><option value="SimHei">黑体</option><option value="SimSun">宋体</option><option value="KaiTi">楷体</option><option value="FangSong">仿宋</option><option value="LiSu">隶书</option><option value="YouYuan">幼圆</option><option value="Georgia">Georgia</option><option value="Consolas">Consolas</option>
++        </select>
++        <select aria-label="字号" @change="setTextStyle('fontSize', ($event.target as HTMLSelectElement).value)">
++          <option value="">默认字号</option><option value="13px">小号 13px</option><option value="16px">标准 16px</option><option value="18px">大号 18px</option><option value="24px">较大 24px</option><option value="32px">特大 32px</option><option value="48px">超大 48px</option>
++        </select>
++        <button type="button" title="撤销" aria-label="撤销" @mousedown.prevent @click="undo">↶</button>
++        <button type="button" title="重做" aria-label="重做" @mousedown.prevent @click="redo">↷</button>
++      </div>
++      <div class="knowledge-toolbar-row">
++        <button type="button" :class="{ active: toolbarPressed('bold') }" aria-label="加粗" title="加粗" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleBold().run())"><b>B</b></button>
++        <button type="button" :class="{ active: toolbarPressed('italic') }" aria-label="斜体" title="斜体" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleItalic().run())"><i>I</i></button>
++        <button type="button" :class="{ active: toolbarPressed('underline') }" aria-label="下划线" title="下划线" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleUnderline().run())"><u>U</u></button>
++        <button type="button" :class="{ active: toolbarPressed('strike') }" aria-label="删除线" title="删除线" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleStrike().run())"><s>S</s></button>
++        <button type="button" :class="{ active: toolbarPressed('superscript') }" aria-label="上标" title="上标" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleMark('superscript').run())">x²</button>
++        <button type="button" :class="{ active: toolbarPressed('subscript') }" aria-label="下标" title="下标" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleMark('subscript').run())">x₂</button>
++        <select aria-label="文字颜色" @change="setTextStyle('color', ($event.target as HTMLSelectElement).value)"><option value="">文字颜色</option><option value="#34463a">默认深绿</option><option value="#b42318">红</option><option value="#d97706">橙</option><option value="#15803d">绿</option><option value="#1d4ed8">蓝</option><option value="#7e22ce">紫</option><option value="#64748b">灰</option></select>
++        <select aria-label="文本高亮" @change="run(() => { const value = ($event.target as HTMLSelectElement).value; if (value) editor?.chain().focus().toggleHighlight({ color: value }).run(); else editor?.chain().focus().unsetHighlight().run(); })"><option value="">高亮</option><option value="#fff2a8">黄</option><option value="#d9f99d">浅绿</option><option value="#bfdbfe">浅蓝</option><option value="#fbcfe8">浅粉</option><option value="#e9d5ff">浅紫</option></select>
++        <button type="button" aria-label="清除格式" title="清除格式" @mousedown.prevent @click="run(() => editor?.chain().focus().unsetAllMarks().clearNodes().run())">Tx</button>
++      </div>
++      <div class="knowledge-toolbar-row">
++        <button type="button" aria-label="左对齐" title="左对齐" @mousedown.prevent @click="setAlignment('left')">⇤</button>
++        <button type="button" aria-label="居中" title="居中" @mousedown.prevent @click="setAlignment('center')">≡</button>
++        <button type="button" aria-label="右对齐" title="右对齐" @mousedown.prevent @click="setAlignment('right')">⇥</button>
++        <button type="button" aria-label="两端对齐" title="两端对齐" @mousedown.prevent @click="setAlignment('justify')">☷</button>
++        <button type="button" aria-label="减少缩进" title="减少缩进" @mousedown.prevent @click="changeIndent(-1)">⇤−</button>
++        <button type="button" aria-label="增加缩进" title="增加缩进" @mousedown.prevent @click="changeIndent(1)">⇥+</button>
++        <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleBulletList().run())">• 列表</button>
++        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleOrderedList().run())">1. 列表</button>
++        <button type="button" :class="{ active: toolbarPressed('link') }" aria-label="插入链接" title="插入链接" @mousedown.prevent @click="insertLink">链</button>
++        <button type="button" aria-label="插入表格" title="插入 3×3 表格" @mousedown.prevent @click="insertTable">▦ 表格</button>
++        <button type="button" aria-label="插入分隔线" title="插入分隔线" @mousedown.prevent @click="run(() => editor?.chain().focus().setHorizontalRule().run())">―</button>
++      </div>
++      <div class="knowledge-toolbar-row knowledge-toolbar-media-row">
++        <button type="button" :disabled="uploading" @mousedown.prevent @click="openFilePicker('image')">▧ 插入图片</button>
++        <button type="button" :disabled="uploading" @mousedown.prevent @click="openFilePicker('attachment')">📎 上传附件</button>
++        <span v-if="uploading" class="knowledge-upload-status">{{ uploadMessage }}</span>
++        <span v-else-if="uploadMessage" class="knowledge-upload-status">{{ uploadMessage }}</span>
++      </div>
++    </div>
++    <input ref="imageInput" class="knowledge-hidden-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp" @change="handleFileChange($event, 'image')" />
++    <input ref="attachmentInput" class="knowledge-hidden-file" type="file" accept=".pdf,.txt,.csv,.md,.json,.zip,.gz,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*" @change="handleFileChange($event, 'attachment')" />
++    <EditorContent v-if="editor" :editor="editor" />
++    <div v-if="editable" class="knowledge-editor-footnote">支持标题、字体、字号、颜色、上下标、列表、段落对齐、缩进、链接、表格、图片及附件。单个文件最大 50 MiB；未登录时保存在本机 IndexedDB，登录后上传到私有 Supabase Storage。</div>
++  </section>
++</template>
+diff --git a/src/components/knowledge/knowledgeExtensions.ts b/src/components/knowledge/knowledgeExtensions.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..940d9b4bc1d48a280be94190469590b310f0ee7e
+--- /dev/null
++++ b/src/components/knowledge/knowledgeExtensions.ts
+@@ -0,0 +1,392 @@
++import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
++import TextStyle from '@tiptap/extension-text-style';
++import { resolveKnowledgeMediaReference, downloadKnowledgeMedia } from '../../services/knowledgeMediaRepository';
++
++const SAFE_TEXT_COLORS = new Set(['#34463a', '#b42318', '#d97706', '#15803d', '#1d4ed8', '#7e22ce', '#64748b']);
++const SAFE_HIGHLIGHTS = new Set(['#fff2a8', '#d9f99d', '#bfdbfe', '#fbcfe8', '#e9d5ff']);
++const SAFE_FONTS = new Set([
++  'Arial', 'Microsoft YaHei', 'SimHei', 'SimSun', 'KaiTi', 'FangSong', 'LiSu', 'YouYuan', 'Georgia', 'Consolas',
++]);
++const SAFE_NAMED_COLORS = new Set(['black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'gray', 'grey', 'silver', 'navy', 'teal', 'maroon', 'olive', 'lime', 'aqua', 'fuchsia', 'transparent']);
++
++function cleanFontFamily(value: unknown): string | null {
++  const first = String(value || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
++  return [...SAFE_FONTS].find((font) => font.toLowerCase() === first) || null;
++}
++
++function cleanFontSize(value: unknown): string | null {
++  const normalized = String(value || '').trim().toLowerCase();
++  const match = /^(\d{1,2}(?:\.\d{1,3})?)(px|pt|em|rem)$/.exec(normalized);
++  if (!match) return null;
++  const size = Number(match[1]);
++  return size >= 8 && size <= 48 ? normalized : null;
++}
++
++function cleanCssColor(value: unknown): string | null {
++  const normalized = String(value || '').trim().toLowerCase();
++  if (/^#[0-9a-f]{3,8}$/i.test(normalized)) return normalized;
++  if (/^rgba?\(\s*[0-9.%\s,\/]+\)$/i.test(normalized)) return normalized;
++  if (/^hsla?\(\s*[0-9.%\s,\/deg]+\)$/i.test(normalized)) return normalized;
++  return SAFE_NAMED_COLORS.has(normalized) ? normalized : null;
++}
++
++const TextStyleWithKnowledgeAttrs = TextStyle.extend({
++  addAttributes() {
++    return {
++      ...this.parent?.(),
++      fontFamily: {
++        default: null,
++        parseHTML: (element: HTMLElement) => cleanFontFamily(element.style.fontFamily),
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = cleanFontFamily(attributes.fontFamily);
++          return value ? { style: `font-family: ${value}` } : {};
++        },
++      },
++      fontSize: {
++        default: null,
++        parseHTML: (element: HTMLElement) => cleanFontSize(element.style.fontSize),
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = cleanFontSize(attributes.fontSize);
++          return value ? { style: `font-size: ${value}` } : {};
++        },
++      },
++      color: {
++        default: null,
++        parseHTML: (element: HTMLElement) => cleanCssColor(element.style.color),
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = cleanCssColor(attributes.color);
++          return value ? { style: `color: ${value}` } : {};
++        },
++      },
++      backgroundColor: {
++        default: null,
++        parseHTML: (element: HTMLElement) => cleanCssColor(element.style.backgroundColor),
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = cleanCssColor(attributes.backgroundColor);
++          return value ? { style: `background-color: ${value}` } : {};
++        },
++      },
++      fontWeight: {
++        default: null,
++        parseHTML: (element: HTMLElement) => {
++          const value = String(element.style.fontWeight || '').toLowerCase();
++          return ['normal', 'bold', 'bolder', 'lighter'].includes(value) || /^[1-9]00$/.test(value) ? value : null;
++        },
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = String(attributes.fontWeight || '').toLowerCase();
++          return ['normal', 'bold', 'bolder', 'lighter'].includes(value) || /^[1-9]00$/.test(value) ? { style: `font-weight: ${value}` } : {};
++        },
++      },
++      fontStyle: {
++        default: null,
++        parseHTML: (element: HTMLElement) => {
++          const value = String(element.style.fontStyle || '').toLowerCase();
++          return ['normal', 'italic', 'oblique'].includes(value) ? value : null;
++        },
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = String(attributes.fontStyle || '').toLowerCase();
++          return ['normal', 'italic', 'oblique'].includes(value) ? { style: `font-style: ${value}` } : {};
++        },
++      },
++      textDecorationLine: {
++        default: null,
++        parseHTML: (element: HTMLElement) => {
++          const value = String(element.style.textDecorationLine || element.style.textDecoration || '').toLowerCase().trim();
++          return value && value.split(/\s+/).every((token) => ['underline', 'line-through', 'overline'].includes(token)) ? value : null;
++        },
++        renderHTML: (attributes: Record<string, unknown>) => {
++          const value = String(attributes.textDecorationLine || '').toLowerCase().trim();
++          return value && value.split(/\s+/).every((token) => ['underline', 'line-through', 'overline'].includes(token)) ? { style: `text-decoration-line: ${value}` } : {};
++        },
++      },
++    };
++  },
++});
++
++export const KnowledgeTextAlign = Extension.create({
++  name: 'knowledgeTextAlign',
++  addGlobalAttributes() {
++    return [{
++      types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'],
++      attributes: {
++        textAlign: {
++          default: null,
++          parseHTML: (element: HTMLElement) => {
++            const value = String(element.style.textAlign || element.getAttribute('align') || '').toLowerCase();
++            return ['left', 'center', 'right', 'justify'].includes(value) ? value : null;
++          },
++          renderHTML: (attributes: Record<string, unknown>) => {
++            const value = String(attributes.textAlign || '').toLowerCase();
++            return ['left', 'center', 'right', 'justify'].includes(value) ? { style: `text-align: ${value}` } : {};
++          },
++        },
++        indentLevel: {
++          default: 0,
++          parseHTML: (element: HTMLElement) => {
++            const margin = Number.parseFloat(element.style.marginLeft || '0');
++            return Number.isFinite(margin) ? Math.max(0, Math.min(4, Math.round(margin / 24))) : 0;
++          },
++          renderHTML: (attributes: Record<string, unknown>) => {
++            const level = Math.max(0, Math.min(4, Number(attributes.indentLevel) || 0));
++            return level ? { style: `margin-left: ${level * 24}px` } : {};
++          },
++        },
++      },
++    }];
++  },
++});
++
++export const KnowledgeSuperscript = Mark.create({
++  name: 'superscript',
++  parseHTML: () => [
++    { tag: 'sup' },
++    { tag: 'span[style*="vertical-align"]', getAttrs: (element) => (element as HTMLElement).style.verticalAlign === 'super' ? {} : false },
++  ],
++  renderHTML: () => ['sup', {}, 0],
++});
++
++export const KnowledgeSubscript = Mark.create({
++  name: 'subscript',
++  parseHTML: () => [
++    { tag: 'sub' },
++    { tag: 'span[style*="vertical-align"]', getAttrs: (element) => (element as HTMLElement).style.verticalAlign === 'sub' ? {} : false },
++  ],
++  renderHTML: () => ['sub', {}, 0],
++});
++
++function normalizedMediaRef(element: Element, attr: 'src' | 'href'): string {
++  return String(element.getAttribute('data-media-ref')
++    || element.getAttribute('data-storage-ref')
++    || element.getAttribute(attr)
++    || '').trim();
++}
++
++export const KnowledgeImage = Node.create({
++  name: 'knowledgeImage',
++  inline: true,
++  group: 'inline',
++  atom: true,
++  draggable: true,
++  selectable: true,
++  addAttributes() {
++    return {
++      src: { default: '' },
++      alt: { default: '插入的图片' },
++      title: { default: '' },
++      width: { default: 320 },
++      height: { default: 220 },
++    };
++  },
++  parseHTML() {
++    return [
++      {
++        tag: 'span.rich-image-frame',
++        getAttrs: (element) => {
++          const image = (element as HTMLElement).querySelector('img');
++          if (!image) return false;
++          const width = Number.parseFloat((element as HTMLElement).style.width || image.style.width || '320');
++          const height = Number.parseFloat((element as HTMLElement).style.height || image.style.height || '220');
++          return {
++            src: normalizedMediaRef(image, 'src'),
++            alt: image.getAttribute('alt') || '插入的图片',
++            title: image.getAttribute('title') || '',
++            width: Number.isFinite(width) ? Math.max(100, Math.min(1200, width)) : 320,
++            height: Number.isFinite(height) ? Math.max(70, Math.min(900, height)) : 220,
++          };
++        },
++      },
++      {
++        tag: 'img[src]',
++        getAttrs: (element) => ({
++          src: normalizedMediaRef(element as Element, 'src'),
++          alt: element.getAttribute('alt') || '插入的图片',
++          title: element.getAttribute('title') || '',
++          width: Number.parseFloat(element.getAttribute('width') || '320') || 320,
++          height: Number.parseFloat(element.getAttribute('height') || '220') || 220,
++        }),
++      },
++    ];
++  },
++  renderHTML({ HTMLAttributes }) {
++    const width = Math.max(100, Math.min(1200, Number(HTMLAttributes.width) || 320));
++    const height = Math.max(70, Math.min(900, Number(HTMLAttributes.height) || 220));
++    return ['span', mergeAttributes({
++      class: 'rich-image-frame', contenteditable: 'false',
++      style: `display:inline-block;width:${width}px;height:${height}px;max-width:100%;resize:both;overflow:hidden;vertical-align:middle;box-sizing:border-box`,
++    }), ['img', {
++      src: HTMLAttributes.src,
++      'data-media-ref': HTMLAttributes.src,
++      alt: HTMLAttributes.alt,
++      title: HTMLAttributes.title || undefined,
++      style: 'width:100%;height:100%;object-fit:contain;display:block;max-width:100%',
++    }]];
++  },
++  addNodeView() {
++    const editor = this.editor;
++    return ({ node, updateAttributes }) => {
++      let currentNode = node;
++      let disposed = false;
++      let resizeFrame = 0;
++      const dom = document.createElement('span');
++      dom.className = 'knowledge-image-node rich-image-frame';
++      dom.contentEditable = 'false';
++      dom.style.cssText = 'display:inline-block;position:relative;max-width:100%;resize:' + (editor.isEditable ? 'both' : 'none') + ';overflow:hidden;vertical-align:middle;box-sizing:border-box;border:1px solid #e4eae5;border-radius:8px';
++      const image = document.createElement('img');
++      image.alt = String(node.attrs.alt || '插入的图片');
++      image.title = String(node.attrs.title || '');
++      image.style.cssText = 'display:block;width:100%;height:100%;max-width:100%;object-fit:contain';
++      const closeLightbox = () => {
++        document.querySelector('.knowledge-image-lightbox')?.remove();
++        document.removeEventListener('keydown', onLightboxKeydown);
++      };
++      const onLightboxKeydown = (event: KeyboardEvent) => { if (event.key === 'Escape') closeLightbox(); };
++      const openLightbox = () => {
++        if (editor.isEditable || !image.src) return;
++        closeLightbox();
++        const overlay = document.createElement('div');
++        overlay.className = 'knowledge-image-lightbox';
++        overlay.setAttribute('role', 'dialog');
++        overlay.setAttribute('aria-modal', 'true');
++        overlay.setAttribute('aria-label', '图片预览');
++        overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:24px;background:rgba(12,20,15,.88);cursor:zoom-out';
++        const preview = document.createElement('img');
++        preview.src = image.src;
++        preview.alt = image.alt;
++        preview.style.cssText = 'display:block;max-width:94vw;max-height:92vh;object-fit:contain;border-radius:8px;box-shadow:0 12px 50px rgba(0,0,0,.3)';
++        overlay.append(preview);
++        overlay.addEventListener('click', closeLightbox);
++        document.addEventListener('keydown', onLightboxKeydown);
++        document.body.append(overlay);
++      };
++      image.style.cursor = editor.isEditable ? 'default' : 'zoom-in';
++      image.addEventListener('click', openLightbox);
++      const message = document.createElement('span');
++      message.className = 'knowledge-media-fallback';
++      dom.append(image, message);
++      const persistSize = () => {
++        if (disposed || !editor.isEditable) return;
++        if (resizeFrame) cancelAnimationFrame(resizeFrame);
++        resizeFrame = requestAnimationFrame(() => {
++          resizeFrame = 0;
++          const width = Math.max(100, Math.min(1200, Math.round(dom.getBoundingClientRect().width)));
++          const height = Math.max(70, Math.min(900, Math.round(dom.getBoundingClientRect().height)));
++          if (Math.abs(width - Number(currentNode.attrs.width)) > 1 || Math.abs(height - Number(currentNode.attrs.height)) > 1) {
++            updateAttributes({ width, height });
++          }
++        });
++      };
++      const updateView = async () => {
++        const reference = String(currentNode.attrs.src || '');
++        const width = Math.max(100, Math.min(1200, Number(currentNode.attrs.width) || 320));
++        const height = Math.max(70, Math.min(900, Number(currentNode.attrs.height) || 220));
++        dom.style.width = `${width}px`;
++        dom.style.height = `${height}px`;
++        image.alt = String(currentNode.attrs.alt || '插入的图片');
++        message.textContent = '正在读取图片…';
++        try {
++          const url = await resolveKnowledgeMediaReference(reference);
++          if (disposed || currentNode.attrs.src !== reference) return;
++          image.src = url;
++          message.textContent = '';
++          dom.classList.remove('is-unresolved');
++        } catch {
++          if (disposed) return;
++          image.removeAttribute('src');
++          message.textContent = '图片引用暂不可读取';
++          dom.classList.add('is-unresolved');
++        }
++      };
++      void updateView();
++      const observer = typeof ResizeObserver !== 'undefined' && editor.isEditable
++        ? new ResizeObserver(persistSize)
++        : null;
++      observer?.observe(dom);
++      return {
++        dom,
++        update(nextNode) {
++          if (nextNode.type.name !== 'knowledgeImage') return false;
++          const changed = JSON.stringify(currentNode.attrs) !== JSON.stringify(nextNode.attrs);
++          currentNode = nextNode;
++          if (changed) void updateView();
++          return true;
++        },
++        ignoreMutation: () => true,
++        destroy() { disposed = true; observer?.disconnect(); if (resizeFrame) cancelAnimationFrame(resizeFrame); image.removeEventListener('click', openLightbox); closeLightbox(); },
++      };
++    };
++  },
++});
++
++export const KnowledgeAttachment = Node.create({
++  name: 'knowledgeAttachment',
++  inline: true,
++  group: 'inline',
++  atom: true,
++  selectable: true,
++  addAttributes() {
++    return { href: { default: '' }, fileName: { default: '附件' }, mime: { default: 'application/octet-stream' } };
++  },
++  parseHTML() {
++    return [{
++      tag: 'a.rich-attachment[download]',
++      getAttrs: (element) => ({
++        href: normalizedMediaRef(element as Element, 'href'),
++        fileName: (element.getAttribute('download') || element.textContent || '附件').slice(0, 180),
++        mime: element.getAttribute('data-mime') || 'application/octet-stream',
++      }),
++    }];
++  },
++  renderHTML({ HTMLAttributes }) {
++    return ['a', mergeAttributes({
++      class: 'rich-attachment', href: HTMLAttributes.href,
++      'data-media-ref': HTMLAttributes.href,
++      'data-mime': HTMLAttributes.mime,
++      download: HTMLAttributes.fileName,
++      title: `下载附件：${HTMLAttributes.fileName}`,
++      contenteditable: 'false',
++    }), ['span', { class: 'rich-attachment-label' }, `📎 ${HTMLAttributes.fileName} · 下载`]];
++  },
++  addNodeView() {
++    return ({ node }) => {
++      let currentNode = node;
++      const dom = document.createElement('a');
++      dom.className = 'knowledge-attachment-node rich-attachment';
++      dom.contentEditable = 'false';
++      dom.href = '#';
++      dom.setAttribute('role', 'button');
++      dom.setAttribute('tabindex', '0');
++      const update = () => {
++        const name = String(currentNode.attrs.fileName || '附件');
++        dom.textContent = `📎 ${name} · 下载`;
++        dom.title = `下载附件：${name}`;
++      };
++      const activate = (event: Event) => {
++        event.preventDefault();
++        event.stopPropagation();
++        void downloadKnowledgeMedia(String(currentNode.attrs.href || ''), String(currentNode.attrs.fileName || '附件'))
++          .catch((error: unknown) => window.dispatchEvent(new CustomEvent('zhixing-error', { detail: (error as Error)?.message || '附件下载失败。' })));
++      };
++      const activateByKeyboard = (event: KeyboardEvent) => {
++        if (event.key === 'Enter' || event.key === ' ') activate(event);
++      };
++      dom.addEventListener('click', activate);
++      dom.addEventListener('keydown', activateByKeyboard);
++      update();
++      return {
++        dom,
++        update(nextNode) {
++          if (nextNode.type.name !== 'knowledgeAttachment') return false;
++          currentNode = nextNode;
++          update();
++          return true;
++        },
++        stopEvent: () => true,
++        ignoreMutation: () => true,
++        destroy() { dom.removeEventListener('click', activate); dom.removeEventListener('keydown', activateByKeyboard); },
++      };
++    };
++  },
++});
++
++export const KnowledgeTextStyle = TextStyleWithKnowledgeAttrs;
++export const KnowledgeSafeColors = { text: SAFE_TEXT_COLORS, highlight: SAFE_HIGHLIGHTS, fonts: SAFE_FONTS };
+diff --git a/src/domain/knowledge/knowledge-html.test.ts b/src/domain/knowledge/knowledge-html.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..63f44847f9a6f82589a45c3e2f373e56af17607b
+--- /dev/null
++++ b/src/domain/knowledge/knowledge-html.test.ts
+@@ -0,0 +1,65 @@
++import { describe, expect, it } from 'vitest';
++import { knowledgeEditorInitialHtml, sanitizeKnowledgeHtml } from './knowledge-html';
++
++const localRef = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440000';
++const cloudRef = 'supabase-storage://knowledge-media/550e8400-e29b-41d4-a716-446655440000/manual.pdf';
++
++describe('knowledge HTML safety and compatibility', () => {
++  it('removes executable markup, event handlers and javascript URLs', () => {
++    const html = '<p onclick="alert(1)">safe</p><script>alert(2)</script><a href="javascript:alert(3)">bad link</a>';
++    const output = sanitizeKnowledgeHtml(html);
++    expect(output).toContain('safe');
++    expect(output).not.toMatch(/<script|onclick|javascript:/i);
++  });
++
++  it('preserves legacy rich text styling and a supported local image reference', () => {
++    const html = `<p style="font-family: Arial; font-size: 16px; text-align: center; color: #34463a">标题</p><span class="rich-image-frame" style="width:320px;height:220px"><img src="${localRef}" alt="流程图"></span>`;
++    const output = sanitizeKnowledgeHtml(html);
++    expect(output).toContain('font-family: Arial');
++    expect(output).toContain('text-align: center');
++    expect(output).toContain(localRef);
++    expect(output).toContain('rich-image-frame');
++  });
++
++  it('preserves safe attachment references and removes untrusted media origins', () => {
++    const html = `<a class="rich-attachment" download="manual.pdf" href="${cloudRef}">manual.pdf</a><img src="https://evil.example/image.png">`;
++    const output = sanitizeKnowledgeHtml(html);
++    expect(output).toContain(cloudRef);
++    expect(output).toContain('download="manual.pdf"');
++    expect(output).not.toContain('evil.example');
++  });
++
++  it('converts legacy Markdown-like text into editable semantic HTML', () => {
++    const output = knowledgeEditorInitialHtml('# 项目复盘\n\n- 发现问题\n- 完成修复\n\n```js\nconst ok = true;\n```');
++    expect(output).toContain('<h1>项目复盘</h1>');
++    expect(output).toContain('<ul>');
++    expect(output).toContain('<pre><code>const ok = true;</code></pre>');
++  });
++
++
++  it('converts legacy FONT attributes and keeps safe inline emphasis and paint', () => {
++    const output = sanitizeKnowledgeHtml('<font face="Microsoft YaHei" size="5" color="#b42318"><span style="font-weight:bold;text-decoration-line:underline">旧版格式</span></font>');
++    expect(output).toContain('font-family:Microsoft YaHei');
++    expect(output).toContain('font-size:24px');
++    expect(output).toMatch(/color:rgb\(180,35,24\)|color:#b42318/);
++    expect(output).toContain('font-weight:bold');
++    expect(output).toContain('text-decoration-line:underline');
++  });
++
++  it('keeps supported external image references while rejecting executable image URLs', () => {
++    const output = sanitizeKnowledgeHtml('<img src="https://cdn.example/image.png" alt="流程图"><img src="javascript:alert(1)"><img src="data:text/html;base64,PHNjcmlwdD4=">');
++    expect(output).toContain('https://cdn.example/image.png');
++    expect(output).not.toContain('javascript:');
++    expect(output).not.toContain('data:text/html');
++  });
++
++  it('accepts the old editor FONT-size table and retains small text', () => {
++    const output = sanitizeKnowledgeHtml('<font size="1">小字</font><font size="7">大字</font>');
++    expect(output).toContain('font-size:10px');
++    expect(output).toContain('font-size:48px');
++  });
++
++  it('rejects oversized rich content before sanitization', () => {
++    expect(() => sanitizeKnowledgeHtml('x'.repeat(1_000_001))).toThrow(/正文不能超过/);
++  });
++});
+diff --git a/src/domain/knowledge/knowledge-html.ts b/src/domain/knowledge/knowledge-html.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..299f5c1202f16db8707e3e226607f2e8e09094c5
+--- /dev/null
++++ b/src/domain/knowledge/knowledge-html.ts
+@@ -0,0 +1,218 @@
++import DOMPurify from 'dompurify';
++import { MAX_KNOWLEDGE_CONTENT_CHARS } from './knowledge-utils.mjs';
++
++const ALLOWED_TAGS = [
++  'p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'ul', 'ol', 'li',
++  'blockquote', 'pre', 'code', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del',
++  'sup', 'sub', 'br', 'hr', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'font',
++];
++const ALLOWED_ATTR = [
++  'style', 'class', 'src', 'href', 'alt', 'title', 'download', 'contenteditable',
++  'width', 'height', 'colspan', 'rowspan', 'scope', 'align', 'face', 'size', 'color',
++  'data-media-ref', 'data-storage-ref', 'data-mime',
++];
++const URI_PATTERN = /^(?:(?:https?|mailto|tel):|indexeddb-media:\/\/|supabase-storage:\/\/knowledge-media\/|data:(?:image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+|vnd\.openxmlformats-office[a-z0-9.+-]+)|text\/(?:plain|csv|markdown));base64,)/i;
++const SAFE_MEDIA_REF = /^(?:indexeddb-media:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|supabase-storage:\/\/knowledge-media\/[0-9a-f-]{36}\/[a-z0-9][a-z0-9._-]{0,159})$/i;
++const SAFE_LINK = /^(?:https?:\/\/|mailto:|tel:)/i;
++const SAFE_REMOTE_MEDIA = /^https?:\/\//i;
++const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i;
++const SAFE_DATA_ATTACHMENT = /^data:(?:application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+)|text\/(?:plain|csv|markdown)|image\/(?:png|jpeg|gif|webp|avif|bmp));base64,[a-z0-9+/=]+$/i;
++
++const SAFE_FONT_NAMES = ['Arial', 'Microsoft YaHei', 'SimHei', 'SimSun', 'KaiTi', 'FangSong', 'LiSu', 'YouYuan', 'Georgia', 'Consolas'];
++const SAFE_NAMED_COLORS = new Set([
++  'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'gray', 'grey',
++  'silver', 'navy', 'teal', 'maroon', 'olive', 'lime', 'aqua', 'fuchsia', 'transparent',
++]);
++
++function safeCssColor(value: string): string {
++  const color = String(value || '').trim().toLowerCase();
++  if (/^#[0-9a-f]{3,8}$/i.test(color)) return color;
++  if (/^rgba?\(\s*[0-9.%\s,\/]+\)$/i.test(color)) return color;
++  if (/^hsla?\(\s*[0-9.%\s,\/deg]+\)$/i.test(color)) return color;
++  return SAFE_NAMED_COLORS.has(color) ? color : '';
++}
++
++function safeFontFamily(value: string): string {
++  const first = String(value || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase();
++  return SAFE_FONT_NAMES.find((name) => name.toLowerCase() === first) || '';
++}
++
++function safeFontSize(value: string): string {
++  const size = String(value || '').trim().toLowerCase();
++  const match = /^(\d{1,2}(?:\.\d{1,3})?)(px|pt|em|rem)$/.exec(size);
++  if (!match) return '';
++  const numeric = Number(match[1]);
++  return numeric >= 8 && numeric <= 48 ? size : '';
++}
++
++function sanitizeStyle(styleValue: string): string {
++  const input = document.createElement('span');
++  input.setAttribute('style', styleValue);
++  const style = input.style;
++  const output: string[] = [];
++  const font = safeFontFamily(style.fontFamily);
++  if (font) output.push(`font-family:${font}`);
++  const fontSize = safeFontSize(style.fontSize);
++  if (fontSize) output.push(`font-size:${fontSize}`);
++  const color = safeCssColor(style.color);
++  if (color) output.push(`color:${color}`);
++  const background = safeCssColor(style.backgroundColor);
++  if (background) output.push(`background-color:${background}`);
++  const weight = style.fontWeight.toLowerCase();
++  if (['normal', 'bold', 'bolder', 'lighter'].includes(weight) || /^[1-9]00$/.test(weight)) output.push(`font-weight:${weight}`);
++  const fontStyle = style.fontStyle.toLowerCase();
++  if (['normal', 'italic', 'oblique'].includes(fontStyle)) output.push(`font-style:${fontStyle}`);
++  const decoration = (style.textDecorationLine || style.textDecoration || '').toLowerCase().trim();
++  if (decoration && decoration.split(/\s+/).every((token) => ['underline', 'line-through', 'overline'].includes(token))) output.push(`text-decoration-line:${decoration}`);
++  if (['left', 'center', 'right', 'justify'].includes(style.textAlign)) output.push(`text-align:${style.textAlign}`);
++  for (const property of ['marginLeft', 'marginRight']) {
++    const value = style[property as 'marginLeft' | 'marginRight'];
++    if (/^\d{1,3}px$/.test(value) && Number.parseInt(value, 10) <= 240) output.push(`${property === 'marginLeft' ? 'margin-left' : 'margin-right'}:${value}`);
++  }
++  for (const property of ['marginTop', 'marginBottom']) {
++    const value = style[property as 'marginTop' | 'marginBottom'];
++    if (/^\d{1,2}px$/.test(value) && Number.parseInt(value, 10) <= 48) output.push(`${property === 'marginTop' ? 'margin-top' : 'margin-bottom'}:${value}`);
++  }
++  const width = style.width;
++  if (/^\d{1,4}px$/.test(width) || /^\d{1,3}%$/.test(width)) output.push(`width:${width}`);
++  const height = style.height;
++  if (/^\d{1,4}px$/.test(height) || /^\d{1,3}%$/.test(height)) output.push(`height:${height}`);
++  if (['contain', 'cover', 'fill', 'scale-down'].includes(style.objectFit)) output.push(`object-fit:${style.objectFit}`);
++  if (['solid', 'dashed', 'dotted', 'double'].includes(style.borderStyle)) output.push(`border-style:${style.borderStyle}`);
++  const borderColor = safeCssColor(style.borderColor);
++  if (borderColor) output.push(`border-color:${borderColor}`);
++  if (/^\d{1,2}px$/.test(style.borderWidth) && Number.parseInt(style.borderWidth, 10) <= 4) output.push(`border-width:${style.borderWidth}`);
++  if (/^\d{1,2}px$/.test(style.padding) && Number.parseInt(style.padding, 10) <= 24) output.push(`padding:${style.padding}`);
++  if (['top', 'middle', 'bottom', 'super', 'sub'].includes(style.verticalAlign)) output.push(`vertical-align:${style.verticalAlign}`);
++  if (style.borderCollapse === 'collapse') output.push('border-collapse:collapse');
++  if (style.display === 'inline-block') output.push('display:inline-block');
++  if (style.maxWidth === '100%') output.push('max-width:100%');
++  if (style.resize === 'both') output.push('resize:both');
++  if (style.overflow === 'hidden') output.push('overflow:hidden');
++  if (style.boxSizing === 'border-box') output.push('box-sizing:border-box');
++  return output.join(';');
++}
++
++export function sanitizeKnowledgeHtml(source: string): string {
++  const raw = String(source || '');
++  if (raw.length > MAX_KNOWLEDGE_CONTENT_CHARS) throw new Error(`正文不能超过 ${MAX_KNOWLEDGE_CONTENT_CHARS.toLocaleString('zh-CN')} 个字符。`);
++  if (!raw.trim()) return '';
++  const sanitized = DOMPurify.sanitize(raw, {
++    ALLOWED_TAGS,
++    ALLOWED_ATTR,
++    ALLOW_DATA_ATTR: false,
++    ALLOW_ARIA_ATTR: false,
++    ALLOWED_URI_REGEXP: URI_PATTERN,
++    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'svg', 'math'],
++    FORBID_ATTR: ['onerror', 'onclick', 'onload', 'onmouseover', 'srcset', 'formaction'],
++    RETURN_TRUSTED_TYPE: false,
++  }) as string;
++  const parsed = new DOMParser().parseFromString(sanitized, 'text/html');
++  parsed.body.querySelectorAll('font').forEach((fontElement) => {
++    const span = parsed.createElement('span');
++    const family = safeFontFamily((fontElement as HTMLElement).style.fontFamily || fontElement.getAttribute('face') || '');
++    const fontSizeAttribute = String(fontElement.getAttribute('size') || '').trim();
++    const legacySize = ({ '1': '10px', '2': '13px', '3': '16px', '4': '18px', '5': '24px', '6': '32px', '7': '48px' } as Record<string, string>)[fontSizeAttribute] || '';
++    const size = safeFontSize((fontElement as HTMLElement).style.fontSize || legacySize);
++    const color = safeCssColor(fontElement.getAttribute('color') || (fontElement as HTMLElement).style.color || '');
++    if (family) span.style.fontFamily = family;
++    if (size) span.style.fontSize = size;
++    if (color) span.style.color = color;
++    while (fontElement.firstChild) span.appendChild(fontElement.firstChild);
++    fontElement.replaceWith(span);
++  });
++  parsed.body.querySelectorAll('*').forEach((element) => {
++    const rawStyle = element.getAttribute('style');
++    if (rawStyle) {
++      const safe = sanitizeStyle(rawStyle);
++      if (safe) element.setAttribute('style', safe);
++      else element.removeAttribute('style');
++    }
++    const className = String(element.getAttribute('class') || '').split(/\s+/).filter((name) =>
++      ['rich-image-frame', 'rich-attachment', 'rich-content-table', 'rich-plain-indent', 'rich-font-size-fixed', 'rich-script-size-fixed'].includes(name),
++    ).join(' ');
++    if (className) element.setAttribute('class', className);
++    else element.removeAttribute('class');
++    if (element.tagName === 'IMG') {
++      const image = element as HTMLImageElement;
++      const reference = image.getAttribute('data-media-ref') || image.getAttribute('data-storage-ref') || image.getAttribute('src') || '';
++      if (!(SAFE_MEDIA_REF.test(reference) || SAFE_DATA_IMAGE.test(reference) || SAFE_REMOTE_MEDIA.test(reference))) image.remove();
++      else {
++        image.setAttribute('src', reference);
++        if (SAFE_MEDIA_REF.test(reference)) image.setAttribute(reference.startsWith('indexeddb-media:') ? 'data-media-ref' : 'data-storage-ref', reference);
++      }
++    } else if (element.tagName === 'A') {
++      const anchor = element as HTMLAnchorElement;
++      const isAttachment = element.classList.contains('rich-attachment') && element.hasAttribute('download');
++      const reference = anchor.getAttribute('data-media-ref') || anchor.getAttribute('data-storage-ref') || anchor.getAttribute('href') || '';
++      if (isAttachment) {
++        if (!(SAFE_MEDIA_REF.test(reference) || SAFE_DATA_ATTACHMENT.test(reference) || SAFE_REMOTE_MEDIA.test(reference))) anchor.replaceWith(...Array.from(anchor.childNodes));
++        else {
++          anchor.setAttribute('href', reference);
++          if (SAFE_MEDIA_REF.test(reference)) anchor.setAttribute(reference.startsWith('indexeddb-media:') ? 'data-media-ref' : 'data-storage-ref', reference);
++          anchor.setAttribute('download', String(anchor.getAttribute('download') || '附件').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180));
++          anchor.setAttribute('contenteditable', 'false');
++        }
++      } else if (!SAFE_LINK.test(reference)) {
++        anchor.replaceWith(...Array.from(anchor.childNodes));
++      } else {
++        anchor.setAttribute('href', reference);
++        anchor.setAttribute('target', '_blank');
++        anchor.setAttribute('rel', 'noopener noreferrer');
++      }
++    }
++  });
++  return parsed.body.innerHTML;
++}
++
++function escapeHtml(value: string): string {
++  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] || character);
++}
++
++export function knowledgeEditorInitialHtml(content: string): string {
++  const source = String(content || '');
++  if (/<\/?(?:p|div|h[1-6]|span|font|ul|ol|li|blockquote|pre|code|strong|b|em|i|u|s|strike|del|sup|sub|br|hr|a|img|table|thead|tbody|tfoot|tr|th|td)\b/i.test(source)) {
++    return sanitizeKnowledgeHtml(source);
++  }
++  const lines = source.replace(/\r\n?/g, '\n').split('\n');
++  const blocks: string[] = [];
++  let paragraph: string[] = [];
++  let list: { kind: 'ul' | 'ol'; items: string[] } | null = null;
++  let codeLines: string[] | null = null;
++  const flushParagraph = () => {
++    if (paragraph.length) blocks.push(`<p>${paragraph.map(escapeHtml).join('<br>')}</p>`);
++    paragraph = [];
++  };
++  const flushList = () => {
++    if (list) blocks.push(`<${list.kind}>${list.items.map((item) => `<li><p>${escapeHtml(item)}</p></li>`).join('')}</${list.kind}>`);
++    list = null;
++  };
++  for (const rawLine of lines) {
++    const line = rawLine.trim();
++    if (line.startsWith('```')) {
++      flushParagraph(); flushList();
++      if (codeLines) { blocks.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`); codeLines = null; }
++      else codeLines = [];
++      continue;
++    }
++    if (codeLines) { codeLines.push(rawLine); continue; }
++    if (!line) { flushParagraph(); flushList(); continue; }
++    const heading = /^(#{1,4})\s+(.+)$/.exec(line);
++    if (heading) { flushParagraph(); flushList(); const level = heading[1].length; blocks.push(`<h${level}>${escapeHtml(heading[2])}</h${level}>`); continue; }
++    if (/^>\s?/.test(line)) { flushParagraph(); flushList(); blocks.push(`<blockquote><p>${escapeHtml(line.replace(/^>\s?/, ''))}</p></blockquote>`); continue; }
++    const unordered = /^[-*•]\s+(.+)$/.exec(line);
++    const ordered = /^\d+[.)、]\s+(.+)$/.exec(line);
++    if (unordered || ordered) {
++      flushParagraph();
++      const kind = unordered ? 'ul' : 'ol';
++      if (list && list.kind !== kind) flushList();
++      if (!list) list = { kind, items: [] };
++      list.items.push((unordered || ordered)?.[1] || '');
++      continue;
++    }
++    flushList(); paragraph.push(line);
++  }
++  flushParagraph(); flushList();
++  if (codeLines) blocks.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
++  return blocks.join('') || '<p></p>';
++}
+diff --git a/src/domain/knowledge/knowledge-utils.d.mts b/src/domain/knowledge/knowledge-utils.d.mts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f84a9f6b94bc843ce1f7efcfd590bb003846c4c1
+--- /dev/null
++++ b/src/domain/knowledge/knowledge-utils.d.mts
+@@ -0,0 +1,9 @@
++export const MAX_KNOWLEDGE_TITLE_CHARS: number;
++export const MAX_KNOWLEDGE_CATEGORY_CHARS: number;
++export const MAX_KNOWLEDGE_CONTENT_CHARS: number;
++export const MAX_KNOWLEDGE_MEDIA_BYTES: number;
++export function normalizeKnowledgeNoteInput(input: unknown): { title: string; category: string; content: string };
++export function extractKnowledgePlainText(content: string): string;
++export function createKnowledgeExcerpt(content: string, maxLength?: number): string;
++export function collectKnowledgeMediaReferences(content: string): string[];
++export function isKnowledgeMediaReference(reference: string): boolean;
+diff --git a/src/domain/knowledge/knowledge-utils.mjs b/src/domain/knowledge/knowledge-utils.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..de9ec770886ce613725005df58bbdf59b691fa26
+--- /dev/null
++++ b/src/domain/knowledge/knowledge-utils.mjs
+@@ -0,0 +1,91 @@
++export const MAX_KNOWLEDGE_TITLE_CHARS = 160;
++export const MAX_KNOWLEDGE_CATEGORY_CHARS = 80;
++export const MAX_KNOWLEDGE_CONTENT_CHARS = 1_000_000;
++export const MAX_KNOWLEDGE_MEDIA_BYTES = 50 * 1024 * 1024;
++
++const LOCAL_MEDIA_RE = /^indexeddb-media:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
++const CLOUD_MEDIA_RE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
++
++function isPlainObject(value) {
++  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
++  const proto = Object.getPrototypeOf(value);
++  return proto === Object.prototype || proto === null;
++}
++
++export function normalizeKnowledgeNoteInput(input) {
++  if (!isPlainObject(input)) throw new Error('知识卡片内容格式无效。');
++  const title = typeof input.title === 'string' ? input.title.trim() : '';
++  const category = typeof input.category === 'string' ? input.category.trim() : '';
++  const content = typeof input.content === 'string' ? input.content : '';
++  if (!title) throw new Error('请填写知识卡片标题。');
++  if (title.length > MAX_KNOWLEDGE_TITLE_CHARS) throw new Error(`标题不能超过 ${MAX_KNOWLEDGE_TITLE_CHARS} 个字符。`);
++  if (category.length > MAX_KNOWLEDGE_CATEGORY_CHARS) throw new Error(`分类不能超过 ${MAX_KNOWLEDGE_CATEGORY_CHARS} 个字符。`);
++  if (content.length > MAX_KNOWLEDGE_CONTENT_CHARS) throw new Error(`正文不能超过 ${MAX_KNOWLEDGE_CONTENT_CHARS.toLocaleString('zh-CN')} 个字符。`);
++  return { title, category: category || '未分类', content };
++}
++
++function decodeBasicEntities(value) {
++  return String(value || '')
++    .replace(/&nbsp;|&#160;/gi, ' ')
++    .replace(/&amp;/gi, '&')
++    .replace(/&lt;/gi, '<')
++    .replace(/&gt;/gi, '>')
++    .replace(/&quot;/gi, '"')
++    .replace(/&#39;|&apos;/gi, "'");
++}
++
++export function extractKnowledgePlainText(content) {
++  const source = String(content || '');
++  if (typeof DOMParser !== 'undefined' && /<\/?[a-z][\s\S]*>/i.test(source)) {
++    const document = new DOMParser().parseFromString(source, 'text/html');
++    document.querySelectorAll('script,style,template,noscript').forEach((node) => node.remove());
++    document.querySelectorAll('img.rich-image-frame, .rich-image-frame').forEach((node) => {
++      const alt = node.querySelector?.('img')?.getAttribute('alt') || '';
++      node.replaceWith(document.createTextNode(alt ? `[图片：${alt}]` : '[图片]'));
++    });
++    document.querySelectorAll('a.rich-attachment').forEach((node) => {
++      const label = node.textContent?.trim() || node.getAttribute('download') || '附件';
++      node.replaceWith(document.createTextNode(`[附件：${label}]`));
++    });
++    return (document.body.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
++  }
++  return decodeBasicEntities(source
++    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
++    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
++    .replace(/<br\s*\/?\s*>|<\/(?:p|div|li|h[1-6]|tr|blockquote)>/gi, ' ')
++    .replace(/<[^>]*>/g, ' ')
++    .replace(/```[\s\S]*?```/g, ' [代码片段] ')
++    .replace(/^#{1,6}\s+/gm, '')
++    .replace(/^\s*[-*•]\s+/gm, '')
++    .replace(/^\s*\d+[.)、]\s+/gm, '')
++    .replace(/^>\s?/gm, '')
++  ).replace(/\s+/g, ' ').trim();
++}
++
++export function createKnowledgeExcerpt(content, maxLength = 210) {
++  const limit = Number.isFinite(Number(maxLength)) ? Math.max(0, Math.min(2000, Math.floor(Number(maxLength)))) : 210;
++  return extractKnowledgePlainText(content).slice(0, limit);
++}
++
++export function collectKnowledgeMediaReferences(content) {
++  const source = String(content || '');
++  const references = new Set();
++  if (!source) return [];
++  const tagPattern = /<(img|a)\b[^>]*>/gi;
++  for (const match of source.matchAll(tagPattern)) {
++    const tag = match[1].toLowerCase();
++    const markup = match[0];
++    if (tag === 'a' && !/\bclass\s*=\s*(['"])[^'"]*\brich-attachment\b[^'"]*\1/i.test(markup)) continue;
++    if (tag === 'a' && !/\bdownload(?:\s|=|>)/i.test(markup)) continue;
++    const reference = (markup.match(/\bdata-(?:media|storage)-ref\s*=\s*(['"])(.*?)\1/i)?.[2]
++      || markup.match(new RegExp(`\\b${tag === 'img' ? 'src' : 'href'}\\s*=\\s*(['"])(.*?)\\1`, 'i'))?.[2]
++      || '').trim();
++    if (LOCAL_MEDIA_RE.test(reference) || CLOUD_MEDIA_RE.test(reference)) references.add(reference);
++  }
++  return [...references];
++}
++
++export function isKnowledgeMediaReference(reference) {
++  const value = String(reference || '');
++  return LOCAL_MEDIA_RE.test(value) || CLOUD_MEDIA_RE.test(value);
++}
+diff --git a/src/services/knowledgeMediaRepository.ts b/src/services/knowledgeMediaRepository.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a051dd0976c5f91f982d023615b80106f9ac7f2
+--- /dev/null
++++ b/src/services/knowledgeMediaRepository.ts
+@@ -0,0 +1,280 @@
++import { getSupabaseClient } from '../infrastructure/supabase/client';
++import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
++import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
++import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++
++const BUCKET = 'knowledge-media';
++const SIGNED_URL_TTL_SECONDS = 60 * 60;
++const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
++const LOCAL_LEASE_PREFIX = 'embedded-lab-media-lease-v1:';
++const LOCAL_LEASE_TTL_MS = 24 * 60 * 60 * 1000;
++const LOCAL_LEASE_OWNER = `vue-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
++const activeLocalLeases = new Set<string>();
++let localLeaseTimer: ReturnType<typeof setInterval> | null = null;
++
++function refreshLocalMediaLease(): void {
++  try {
++    const key = `${LOCAL_LEASE_PREFIX}${LOCAL_LEASE_OWNER}`;
++    if (activeLocalLeases.size) {
++      localStorage.setItem(key, JSON.stringify({ expiresAt: Date.now() + LOCAL_LEASE_TTL_MS, references: [...activeLocalLeases] }));
++      if (!localLeaseTimer) localLeaseTimer = setInterval(refreshLocalMediaLease, 120_000);
++    } else {
++      localStorage.removeItem(key);
++      if (localLeaseTimer) clearInterval(localLeaseTimer);
++      localLeaseTimer = null;
++    }
++  } catch { /* The persisted workspace remains the source of truth. */ }
++}
++
++export function releaseKnowledgeMediaLeases(references: string[]): void {
++  references.filter(isKnowledgeMediaReference).forEach((reference) => activeLocalLeases.delete(reference));
++  refreshLocalMediaLease();
++}
++
++export function leaseKnowledgeMediaReferences(references: string[]): void {
++  references.filter(isKnowledgeMediaReference).forEach((reference) => activeLocalLeases.add(reference));
++  refreshLocalMediaLease();
++}
++
++function leaseLocalMedia(reference: string): void {
++  if (reference.startsWith('indexeddb-media://')) leaseKnowledgeMediaReferences([reference]);
++}
++
++async function collectLiveMediaReferences(): Promise<Set<string>> {
++  const live = new Set<string>();
++  const row = await getWorkspaceRow();
++  if (row) row.state.notes.forEach((note) => collectKnowledgeMediaReferences(note.content).forEach((reference) => live.add(reference)));
++  const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
++  if (raw) {
++    const state = JSON.parse(raw) as { notes?: Array<{ content?: string }> };
++    if (Array.isArray(state.notes)) state.notes.forEach((note) => collectKnowledgeMediaReferences(String(note?.content || '')).forEach((reference) => live.add(reference)));
++  }
++  const undo = sessionStorage.getItem('zhixing-workspace-next.knowledge-delete-undo.v1');
++  if (undo) {
++    const entries = JSON.parse(undo) as Array<{ note?: { content?: string } }>;
++    if (Array.isArray(entries)) entries.forEach((entry) => collectKnowledgeMediaReferences(String(entry?.note?.content || '')).forEach((reference) => live.add(reference)));
++  }
++  const now = Date.now();
++  for (let index = localStorage.length - 1; index >= 0; index -= 1) {
++    const key = localStorage.key(index);
++    if (!key?.startsWith(LOCAL_LEASE_PREFIX)) continue;
++    const lease = JSON.parse(localStorage.getItem(key) || 'null') as { expiresAt?: number; references?: string[] } | null;
++    if (!lease || Number(lease.expiresAt) <= now) { localStorage.removeItem(key); continue; }
++    (Array.isArray(lease.references) ? lease.references : []).forEach((reference) => { if (isKnowledgeMediaReference(reference)) live.add(reference); });
++  }
++  return live;
++}
++
++function isStillReferencedInLegacyMirror(reference: string): boolean {
++  try {
++    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
++    if (raw) {
++      const state = JSON.parse(raw) as { notes?: Array<{ content?: string }> };
++      if (Array.isArray(state.notes) && state.notes.some((note) => collectKnowledgeMediaReferences(String(note?.content || '')).includes(reference))) return true;
++    }
++    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
++      const key = localStorage.key(index);
++      if (!key?.startsWith(LOCAL_LEASE_PREFIX)) continue;
++      const lease = JSON.parse(localStorage.getItem(key) || 'null') as { expiresAt?: number; references?: string[] } | null;
++      if (lease && Number(lease.expiresAt) > Date.now() && Array.isArray(lease.references) && lease.references.includes(reference)) return true;
++    }
++    return false;
++  } catch { return true; }
++}
++
++const IMAGE_MIMES = new Set([
++  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
++]);
++const ATTACHMENT_MIMES = new Set([
++  'application/pdf', 'text/plain', 'text/csv', 'text/markdown', 'application/json',
++  'application/zip', 'application/x-zip-compressed', 'application/x-zip', 'multipart/x-zip',
++  'application/gzip', 'application/octet-stream',
++  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
++  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
++  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
++  'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
++  ...IMAGE_MIMES,
++]);
++const MIME_BY_EXTENSION: Record<string, string> = {
++  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
++  avif: 'image/avif', bmp: 'image/bmp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv',
++  md: 'text/markdown', markdown: 'text/markdown', json: 'application/json', zip: 'application/zip',
++  gz: 'application/gzip', doc: 'application/msword', xls: 'application/vnd.ms-excel',
++  ppt: 'application/vnd.ms-powerpoint', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
++  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
++  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
++};
++const CLOUD_REFERENCE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f-]{36})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
++
++function fileExtension(fileName: string): string {
++  return String(fileName || '').toLowerCase().match(/\.([a-z0-9]{1,10})$/)?.[1] || '';
++}
++
++function safeStorageExtension(file: File, mime: string): string {
++  const extension = fileExtension(file.name);
++  if (extension && MIME_BY_EXTENSION[extension] === mime) return extension;
++  const fallback = Object.entries(MIME_BY_EXTENSION).find(([, value]) => value === mime)?.[0];
++  return fallback || 'bin';
++}
++
++function normalizeMime(file: File, kind: 'image' | 'attachment'): string {
++  const browserMime = String(file.type || '').toLowerCase().split(';')[0].trim();
++  const extensionMime = MIME_BY_EXTENSION[fileExtension(file.name)] || '';
++  const mime = browserMime || extensionMime || 'application/octet-stream';
++  if (kind === 'image' && !IMAGE_MIMES.has(mime)) {
++    throw new Error('图片只支持 PNG、JPEG、GIF、WebP、AVIF 或 BMP；SVG 等可执行内容不能作为图片内嵌。');
++  }
++  if (kind === 'attachment' && !ATTACHMENT_MIMES.has(mime)) {
++    throw new Error('附件类型不受支持。支持 PDF、文本、CSV、Markdown、JSON、ZIP、Office 文档和常见位图。');
++  }
++  return mime;
++}
++
++function createUuid(): string {
++  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
++  throw new Error('当前浏览器无法生成安全附件标识，请升级浏览器后重试。');
++}
++
++export interface UploadedKnowledgeMedia {
++  reference: string;
++  mime: string;
++  name: string;
++  size: number;
++  newlyCreated: boolean;
++  lastReferencedAt?: number;
++}
++
++export async function uploadKnowledgeMedia(file: File, kind: 'image' | 'attachment'): Promise<UploadedKnowledgeMedia> {
++  if (!(file instanceof Blob)) throw new Error('请选择一个有效文件。');
++  if (file.size <= 0) throw new Error('空文件不能插入知识卡片。');
++  if (file.size > MAX_KNOWLEDGE_MEDIA_BYTES) {
++    throw new Error(`文件超过 50 MiB 限制（当前 ${(file.size / 1024 / 1024).toFixed(1)} MiB）。请压缩或拆分后重试。`);
++  }
++  const mime = normalizeMime(file as File, kind);
++  const name = String((file as File).name || '附件').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180) || '附件';
++  const client = await getSupabaseClient();
++  if (client) {
++    const { data, error } = await client.auth.getUser();
++    if (error) throw error;
++    if (data.user) {
++      const path = `${data.user.id}/${createUuid()}.${safeStorageExtension(file as File, mime)}`;
++      const { error: uploadError } = await client.storage.from(BUCKET).upload(path, file, {
++        cacheControl: '3600', upsert: false, contentType: mime,
++      });
++      // A signed-in upload failure is surfaced. Silently falling back to local
++      // storage would create a mixed workspace whose cloud copy cannot resolve.
++      if (uploadError) throw uploadError;
++      const reference = `supabase-storage://${BUCKET}/${path}`;
++      leaseKnowledgeMediaReferences([reference]);
++      return { reference, mime, name, size: file.size, newlyCreated: true };
++    }
++  }
++  const store = window.EmbeddedMediaStore;
++  if (!store || typeof store.put !== 'function') {
++    throw new Error('本地附件存储尚未加载。请刷新页面后重试，或先在完整旧版中管理附件。');
++  }
++  if (typeof store.putManyDeduplicated === 'function') {
++    const result = await store.putManyDeduplicated([{ blob: file, name, mime, type: mime }]);
++    const reference = result.references[0];
++    if (!reference) throw new Error('本地附件存储未返回有效引用。');
++    leaseLocalMedia(reference);
++    let lastReferencedAt: number | undefined;
++    try { lastReferencedAt = (await store.list()).find((entry) => entry.reference === reference)?.lastReferencedAt; }
++    catch { /* Unknown timestamps make deletion conservative and will be skipped. */ }
++    return { reference, mime, name, size: file.size, newlyCreated: result.createdReferences.includes(reference), lastReferencedAt };
++  }
++  // Compatibility fallback for older media-store builds. It is intentionally
++  // marked as reused so cancellation can never delete a potentially shared blob.
++  const reference = await store.put(file, { name, mime });
++  leaseLocalMedia(reference);
++  return { reference, mime, name, size: file.size, newlyCreated: false };
++}
++
++export async function resolveKnowledgeMediaReference(reference: string, downloadName?: string): Promise<string> {
++  if (/^https?:\/\//i.test(reference)) {
++    const url = new URL(reference);
++    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
++  }
++  const dataUrl = /^data:(?:image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+)|text\/(?:plain|csv|markdown));base64,[a-z0-9+/=]+$/i;
++  if (dataUrl.test(reference)) return reference;
++  if (!isKnowledgeMediaReference(reference)) throw new Error('知识卡片媒体引用格式无效。');
++  if (reference.startsWith('indexeddb-media://')) {
++    const store = window.EmbeddedMediaStore;
++    if (!store || typeof store.getObjectUrl !== 'function') throw new Error('本地附件存储不可用。');
++    return store.getObjectUrl(reference);
++  }
++  const match = CLOUD_REFERENCE.exec(reference);
++  if (!match) throw new Error('云端附件引用格式无效。');
++  const [, ownerId, objectName] = match;
++  const client = await getSupabaseClient();
++  if (!client) throw new Error('尚未配置 Supabase，无法读取云端附件。');
++  const { data: userData, error: userError } = await client.auth.getUser();
++  if (userError) throw userError;
++  if (!userData.user || userData.user.id !== ownerId) throw new Error('当前登录用户无权访问此附件。');
++  const cacheKey = `${reference}|${downloadName || ''}`;
++  const cached = signedUrlCache.get(cacheKey);
++  if (cached && cached.expiresAt > Date.now() + 30_000) return cached.url;
++  const path = `${ownerId}/${objectName}`;
++  const { data, error } = await client.storage.from(BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS, downloadName ? { download: downloadName } : undefined);
++  if (error) throw error;
++  if (!data?.signedUrl) throw new Error('Supabase Storage 未返回有效的签名链接。');
++  signedUrlCache.set(cacheKey, { url: data.signedUrl, expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 });
++  return data.signedUrl;
++}
++
++export async function downloadKnowledgeMedia(reference: string, fileName: string): Promise<void> {
++  const safeName = String(fileName || '附件').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180) || '附件';
++  const url = await resolveKnowledgeMediaReference(reference, safeName);
++  const anchor = document.createElement('a');
++  anchor.href = url;
++  anchor.download = safeName;
++  anchor.rel = 'noopener noreferrer';
++  anchor.target = '_blank';
++  document.body.appendChild(anchor);
++  anchor.click();
++  anchor.remove();
++}
++
++export function clearKnowledgeSignedUrlCache(): void {
++  signedUrlCache.clear();
++}
++
++
++/** Remove only objects created by the current unsaved editing session. */
++export async function discardKnowledgeMediaReferences(references: string[], expectedStamps: Record<string, number | undefined> = {}): Promise<void> {
++  const unique = [...new Set(references.filter(isKnowledgeMediaReference))];
++  if (!unique.length) return;
++  const local = unique.filter((reference) => reference.startsWith('indexeddb-media://'));
++  const cloud = unique.filter((reference) => reference.startsWith('supabase-storage://'));
++  releaseKnowledgeMediaLeases(unique);
++  const live = await collectLiveMediaReferences();
++  if (local.length) {
++    const store = window.EmbeddedMediaStore;
++    if (store?.deleteManyIf) {
++      const safe = local.filter((reference) => !live.has(reference) && Number.isFinite(Number(expectedStamps[reference])));
++      if (safe.length) await store.deleteManyIf(safe, (reference, record) =>
++        !live.has(reference)
++        && !isStillReferencedInLegacyMirror(reference)
++        && Number(record?.lastReferencedAt) === Number(expectedStamps[reference]));
++    }
++  }
++  if (cloud.length) {
++    const client = await getSupabaseClient();
++    if (!client) throw new Error('无法清理尚未保存的云端附件：Supabase 尚未配置。');
++    const { data: userData, error: userError } = await client.auth.getUser();
++    if (userError) throw userError;
++    const paths: string[] = [];
++    for (const reference of cloud) {
++      if (live.has(reference)) continue;
++      const match = CLOUD_REFERENCE.exec(reference);
++      if (!match || !userData.user || userData.user.id !== match[1]) {
++        throw new Error('当前用户无权清理该云端附件，已停止删除。');
++      }
++      paths.push(`${match[1]}/${match[2]}`);
++    }
++    if (paths.length) {
++      const { error } = await client.storage.from(BUCKET).remove(paths);
++      if (error) throw error;
++    }
++  }
++}
+diff --git a/src/stores/workspace.ts b/src/stores/workspace.ts
+index 06c70f1ddb9f08b053722547527fd9ebad7ae6cc..372796bdc1e125322501aa8d4e1d10015368a4ed 100644
+--- a/src/stores/workspace.ts
++++ b/src/stores/workspace.ts
+@@ -1,10 +1,11 @@
+ import { defineStore } from 'pinia';
+ import { ref, computed } from 'vue';
+-import type { WorkspaceV5, DailyRecord, ResourceItem, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
++import type { WorkspaceV5, DailyRecord, ResourceItem, KnowledgeNote, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
+ import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+ import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
+ import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
+ import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
++import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
+ import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
+ import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
+ 
+@@ -44,6 +45,21 @@ export interface ResourceUndoEntry {
+   expiresAt: number;
+ }
+ 
++export interface KnowledgeNoteInput {
++  title: string;
++  category?: string;
++  content: string;
++}
++
++export interface KnowledgeUndoEntry {
++  id: string;
++  label: string;
++  note: KnowledgeNote;
++  index: number;
++  createdAt: number;
++  expiresAt: number;
++}
++
+ export interface LedgerTransactionInput {
+   type: LedgerType;
+   date: string;
+@@ -56,8 +72,10 @@ export interface LedgerTransactionInput {
+ 
+ const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
+ const RESOURCE_UNDO_KEY = 'zhixing-workspace-next.resource-delete-undo.v1';
++const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
+ const RECORD_UNDO_WINDOW_MS = 10_000;
+ const RESOURCE_UNDO_WINDOW_MS = 10_000;
++const KNOWLEDGE_UNDO_WINDOW_MS = 10_000;
+ function createId(prefix: string): string {
+   const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+     ? crypto.randomUUID()
+@@ -83,6 +101,15 @@ function persistResourceUndoQueue(entries: ResourceUndoEntry[]): void {
+   }
+ }
+ 
++function persistKnowledgeUndoQueue(entries: KnowledgeUndoEntry[]): void {
++  try {
++    if (!entries.length) sessionStorage.removeItem(KNOWLEDGE_UNDO_KEY);
++    else sessionStorage.setItem(KNOWLEDGE_UNDO_KEY, JSON.stringify(entries.slice(-40)));
++  } catch {
++    // The undo action remains available in memory if sessionStorage is unavailable.
++  }
++}
++
+ export const useWorkspaceStore = defineStore('workspace', () => {
+   const workspace = ref<WorkspaceV5>(defaultWorkspace());
+   const initialized = ref(false);
+@@ -95,8 +122,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+   const legacyMirrorError = ref('');
+   const recordUndoItems = ref<RecordUndoEntry[]>([]);
+   const resourceUndoItems = ref<ResourceUndoEntry[]>([]);
++  const knowledgeUndoItems = ref<KnowledgeUndoEntry[]>([]);
+   const undoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+   const resourceUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
++  const knowledgeUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+ 
+   const counts = computed(() => ({
+     records: workspace.value.records.length,
+@@ -215,6 +244,56 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+     persistResourceUndoQueue([]);
+   }
+ 
++  function removeKnowledgeUndoEntry(id: string) {
++    const timer = knowledgeUndoTimers.get(id);
++    if (timer) clearTimeout(timer);
++    knowledgeUndoTimers.delete(id);
++    knowledgeUndoItems.value = knowledgeUndoItems.value.filter((entry) => entry.id !== id);
++    persistKnowledgeUndoQueue(knowledgeUndoItems.value);
++  }
++
++  function scheduleKnowledgeUndoExpiry(entry: KnowledgeUndoEntry) {
++    const previous = knowledgeUndoTimers.get(entry.id);
++    if (previous) clearTimeout(previous);
++    const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
++    knowledgeUndoTimers.set(entry.id, setTimeout(() => removeKnowledgeUndoEntry(entry.id), delay));
++  }
++
++  function restoreKnowledgeUndoQueue() {
++    let parsed: unknown;
++    try {
++      const raw = sessionStorage.getItem(KNOWLEDGE_UNDO_KEY);
++      if (!raw) return;
++      parsed = JSON.parse(raw);
++    } catch {
++      try { sessionStorage.removeItem(KNOWLEDGE_UNDO_KEY); } catch { /* storage may be disabled */ }
++      return;
++    }
++    if (!Array.isArray(parsed)) return;
++    const now = Date.now();
++    const existingIds = new Set(workspace.value.notes.map((note) => note.id));
++    const restored = parsed.filter((entry): entry is KnowledgeUndoEntry =>
++      Boolean(entry)
++      && typeof entry.id === 'string'
++      && entry.note && typeof entry.note.id === 'string'
++      && typeof entry.note.title === 'string'
++      && typeof entry.note.content === 'string'
++      && Number.isInteger(entry.index) && entry.index >= 0
++      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
++      && !existingIds.has(entry.note.id),
++    ).slice(-40);
++    knowledgeUndoItems.value = restored;
++    persistKnowledgeUndoQueue(restored);
++    restored.forEach(scheduleKnowledgeUndoExpiry);
++  }
++
++  function clearKnowledgeUndoQueue() {
++    knowledgeUndoItems.value = [];
++    knowledgeUndoTimers.forEach((timer) => clearTimeout(timer));
++    knowledgeUndoTimers.clear();
++    persistKnowledgeUndoQueue([]);
++  }
++
+   async function loadSavedRow() {
+     const row = await getWorkspaceRow();
+     if (row) updateFromRow(row);
+@@ -235,6 +314,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       initialized.value = true;
+       restoreRecordUndoQueue();
+       restoreResourceUndoQueue();
++      restoreKnowledgeUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message || '工作区初始化失败。';
+     } finally {
+@@ -258,6 +338,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.clear();
+       persistUndoQueue([]);
+       clearResourceUndoQueue();
++      clearKnowledgeUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -279,6 +360,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.clear();
+       persistUndoQueue([]);
+       clearResourceUndoQueue();
++      clearKnowledgeUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -300,6 +382,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.clear();
+       persistUndoQueue([]);
+       clearResourceUndoQueue();
++      clearKnowledgeUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -507,6 +590,85 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+     return restored;
+   }
+ 
++  async function createKnowledgeNote(input: KnowledgeNoteInput): Promise<KnowledgeNote> {
++    const clean = normalizeKnowledgeNoteInput(input);
++    const now = new Date().toISOString();
++    return commitMutation((draft) => {
++      const note: KnowledgeNote = {
++        id: createId('knowledge-note'),
++        ...clean,
++        createdAt: now,
++        custom: true,
++      };
++      draft.notes.unshift(note);
++      return note;
++    });
++  }
++
++  async function updateKnowledgeNote(
++    id: string,
++    input: KnowledgeNoteInput,
++    expectedNote?: KnowledgeNote,
++  ): Promise<KnowledgeNote> {
++    const clean = normalizeKnowledgeNoteInput(input);
++    const now = new Date().toISOString();
++    return commitMutation((draft) => {
++      const index = draft.notes.findIndex((entry) => entry.id === id);
++      if (index < 0) throw new Error('这张知识卡片已不存在，请刷新列表后重试。');
++      const current = draft.notes[index];
++      if (expectedNote && JSON.stringify(current) !== JSON.stringify(expectedNote)) {
++        throw new Error('这张知识卡片已在其他页面或标签页中发生变化。为避免覆盖，请重新打开最新卡片再编辑。');
++      }
++      const updated: KnowledgeNote = {
++        ...current,
++        ...clean,
++        id: current.id,
++        ...(current.createdAt ? { createdAt: current.createdAt } : { createdAt: now }),
++        updatedAt: now,
++      };
++      draft.notes[index] = updated;
++      return updated;
++    });
++  }
++
++  async function deleteKnowledgeNote(id: string): Promise<KnowledgeUndoEntry> {
++    const removed = await commitMutation((draft) => {
++      const index = draft.notes.findIndex((entry) => entry.id === id);
++      if (index < 0) throw new Error('这张知识卡片已不存在。');
++      const [note] = draft.notes.splice(index, 1);
++      return { note, index };
++    });
++    const now = Date.now();
++    const entry: KnowledgeUndoEntry = {
++      id: createId('undo-knowledge'),
++      label: removed.note.title || '未命名知识卡片',
++      note: removed.note,
++      index: removed.index,
++      createdAt: now,
++      expiresAt: now + KNOWLEDGE_UNDO_WINDOW_MS,
++    };
++    knowledgeUndoItems.value = [...knowledgeUndoItems.value, entry].slice(-40);
++    persistKnowledgeUndoQueue(knowledgeUndoItems.value);
++    scheduleKnowledgeUndoExpiry(entry);
++    return entry;
++  }
++
++  async function undoDeleteKnowledgeNote(id: string): Promise<boolean> {
++    const entry = knowledgeUndoItems.value.find((item) => item.id === id);
++    if (!entry || entry.expiresAt <= Date.now()) {
++      if (entry) removeKnowledgeUndoEntry(id);
++      return false;
++    }
++    const restored = await commitMutation((draft) => {
++      if (draft.notes.some((note) => note.id === entry.note.id)) return false;
++      const index = Math.min(entry.index, draft.notes.length);
++      draft.notes.splice(index, 0, entry.note);
++      return true;
++    });
++    removeKnowledgeUndoEntry(id);
++    return restored;
++  }
++
+   async function createLedgerTransaction(input: LedgerTransactionInput): Promise<LedgerTransaction> {
+     const clean = normalizeLedgerTransactionInput(input);
+     const now = new Date().toISOString();
+@@ -707,10 +869,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+ 
+   return {
+     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
+-    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems,
++    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
+     init, refreshFromLegacy, importJson, applyRemote,
+     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
+     createResource, updateResource, deleteResource, undoDeleteResource,
++    createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
+     createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
+     saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
+     saveLedgerCategory, deleteLedgerCategory,
+diff --git a/src/styles/main.css b/src/styles/main.css
+index e0a1a3837f7adf25a8d616dc2f35e67240047876..39d5d4b68747117bd565e92a2f4e18c13ce911cb 100644
+--- a/src/styles/main.css
++++ b/src/styles/main.css
+@@ -63,3 +63,8 @@
+ .resources-notice-close{margin-left:auto;width:22px;height:22px;font-size:16px;background:transparent}
+ @media(max-width:1080px){.resources-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ @media(max-width:700px){.resources-summary{gap:8px}.resources-summary article{padding:12px}.resources-summary strong{font-size:22px}.resources-browser{padding:14px}.resources-browser-head{align-items:flex-start;flex-direction:column}.resources-search{width:100%}.resources-filter-block{display:block}.resources-filter-label{display:block;width:auto;padding:0 0 8px}.resources-grid{grid-template-columns:1fr}.resources-form .field-row{grid-template-columns:1fr}.resources-dialog-backdrop{padding:10px}.resources-dialog{max-height:92vh;padding:17px}.resources-dialog-actions{flex-wrap:wrap}}
++
++/* Phase 5 · Knowledge library and Tiptap editor */
++.knowledge-page{gap:18px}.knowledge-browser-top{display:flex;align-items:center;justify-content:space-between;gap:14px}.knowledge-browser-top b,.knowledge-browser-top small{display:block}.knowledge-browser-top b{font-size:13px}.knowledge-browser-top small{font-size:10px;color:var(--muted);margin-top:5px}.knowledge-browser-top>strong{font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}.knowledge-browser-top>strong small{display:inline;color:var(--muted);font-size:10px;font-weight:400}.knowledge-filter-row{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 14px}.filter-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid #e4eae5;background:#fff;color:#647269;border-radius:999px;padding:7px 11px;font-size:10px;cursor:pointer}.filter-chip span{color:#95a099;font-variant-numeric:tabular-nums}.filter-chip.active{border-color:#bdd5c5;background:#edf6ef;color:#256445;font-weight:700}.knowledge-search{display:flex;align-items:center;gap:9px;min-height:42px;border:1px solid #e3e9e5;background:#fafcfb;border-radius:10px;padding:0 12px;color:#85928a}.knowledge-search input{border:0;outline:0;background:transparent;min-width:0;flex:1;color:var(--ink);font-size:12px}.knowledge-search button{border:0;background:transparent;color:#39805a;font-size:10px;cursor:pointer}.knowledge-results{display:grid;gap:22px}.knowledge-category-section{display:grid;gap:12px}.knowledge-category-heading{display:flex;justify-content:space-between;align-items:end}.knowledge-category-heading h3{font-size:17px;margin:3px 0 0}.knowledge-category-heading>span{font-size:10px;color:var(--muted)}.knowledge-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.knowledge-card{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column;overflow:hidden;transition:border-color .15s,transform .15s}.knowledge-card:hover{border-color:#c5d8ca;transform:translateY(-1px)}.knowledge-card-open{display:flex;flex:1;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:transparent;padding:17px 17px 12px;cursor:pointer;min-height:172px;color:var(--ink)}.knowledge-card-category{display:inline-block;color:#397b57;background:#eef5ef;border-radius:999px;padding:5px 8px;font-size:9px;line-height:1.3}.knowledge-card-open strong{font-size:14px;line-height:1.5;margin-top:11px;overflow-wrap:anywhere}.knowledge-card-open p{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;line-height:1.65;font-size:10px;color:var(--muted);margin:7px 0 12px;overflow-wrap:anywhere}.knowledge-card-open small{margin-top:auto;color:#99a49d;font-size:9px}.knowledge-card-actions{display:flex;justify-content:flex-end;gap:14px;border-top:1px solid #f0f3f0;padding:9px 14px}.knowledge-card-actions button{border:0;background:transparent;color:#547361;font-size:10px;cursor:pointer}.knowledge-card-actions .danger-text{color:#a85e50}.knowledge-empty{display:grid;justify-items:center;text-align:center;padding:44px 18px;gap:10px}.knowledge-empty>span{font-size:27px;color:#76a184}.knowledge-empty>b{font-size:15px}.knowledge-empty p{font-size:11px;color:var(--muted);margin:0 0 8px}.knowledge-add-strip{display:flex;align-items:center;gap:14px;padding:17px 19px;background:#f7faf7;border:1px solid #e5ece6;border-radius:14px}.knowledge-add-strip>span{font-size:20px;color:#6d9d7e}.knowledge-add-strip>div{flex:1;min-width:0}.knowledge-add-strip b,.knowledge-add-strip small{display:block}.knowledge-add-strip b{font-size:11px}.knowledge-add-strip small{font-size:10px;color:var(--muted);margin-top:4px}.knowledge-legacy-footnote{font-size:10px;color:#8a968e;margin:0 3px}.knowledge-legacy-footnote a{font-weight:700}.knowledge-notice,.knowledge-undo-panel{display:flex;align-items:center;justify-content:space-between;gap:12px}.knowledge-notice button,.knowledge-undo-panel button{border:1px solid #bfd7c6;background:#fff;border-radius:8px;color:#2d6d4b;padding:6px 10px;font-size:10px;font-weight:700;cursor:pointer}.knowledge-undo-panel small{font-size:9px;color:#8c7956;white-space:nowrap}.knowledge-modal-backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:20px;background:rgba(21,35,28,.48);backdrop-filter:blur(4px)}.knowledge-edit-modal,.knowledge-detail-modal{width:min(100%,1080px);max-height:min(94vh,1100px);overflow:auto;background:#fff;border:1px solid #dfe7e1;border-radius:18px;box-shadow:0 24px 90px rgba(10,30,18,.22)}.knowledge-modal-head{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:22px 25px;background:rgba(255,255,255,.96);border-bottom:1px solid #edf1ed;backdrop-filter:blur(8px)}.knowledge-modal-head h2{font-size:19px;margin:5px 0}.knowledge-modal-head p{font-size:10px;color:var(--muted);margin:0}.modal-close{width:32px;height:32px;border:1px solid #e5eae6;background:#fff;border-radius:9px;color:#738078;font-size:20px;line-height:1;cursor:pointer;flex:none}.knowledge-edit-form{display:grid;gap:14px;padding:20px 25px 23px}.knowledge-edit-form>label{display:grid;gap:7px;font-size:11px;font-weight:700;color:#58665d}.knowledge-edit-form>label span,.knowledge-editor-label span{color:#ad5c4c}.knowledge-edit-form input{width:100%;min-height:41px;border:1px solid #dfe7e1;border-radius:9px;padding:9px 11px;font:inherit;font-size:12px;outline:none}.knowledge-edit-form input:focus{border-color:#76a989;box-shadow:0 0 0 3px #e9f3ec}.knowledge-editor-label{font-size:11px;font-weight:700;color:#58665d}.knowledge-modal-actions{display:flex;justify-content:flex-end;gap:9px;padding-top:4px}.knowledge-form-error{color:#a34f43;font-size:11px;margin:0}.knowledge-detail-modal{width:min(calc(100vw - 40px),var(--knowledge-detail-width,1080px));display:flex;flex-direction:column}.knowledge-detail-head{align-items:center}.knowledge-detail-head h2{font-size:21px;overflow-wrap:anywhere}.knowledge-detail-body{padding:24px 28px;overflow:auto;min-height:180px}.knowledge-detail-footer{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 20px;background:rgba(255,255,255,.96);border-top:1px solid #edf1ed;backdrop-filter:blur(8px)}.knowledge-detail-actions{display:flex;gap:8px}.knowledge-detail-width{display:flex;align-items:center;gap:8px;font-size:9px;color:var(--muted);min-width:200px}.knowledge-detail-width input{min-width:70px;width:100px}.knowledge-detail-width output{white-space:nowrap;font-variant-numeric:tabular-nums}.knowledge-detail-width button{border:0;background:transparent;color:#397b57;font-size:10px;cursor:pointer}.knowledge-editor{border:1px solid #e0e8e2;border-radius:12px;overflow:hidden;background:#fff}.knowledge-toolbar{display:grid;gap:0;background:#f8faf8;border-bottom:1px solid #e4ebe5}.knowledge-toolbar-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:8px 10px;border-bottom:1px solid #e9efea}.knowledge-toolbar-row:last-child{border-bottom:0}.knowledge-toolbar-row button,.knowledge-toolbar-row select{min-height:30px;border:1px solid #e0e8e2;background:#fff;border-radius:7px;padding:5px 8px;color:#44584b;font:inherit;font-size:10px;cursor:pointer}.knowledge-toolbar-row button:hover,.knowledge-toolbar-row button.active{border-color:#b9d4c2;background:#eaf4ed;color:#236544}.knowledge-toolbar-row button:disabled{opacity:.55;cursor:not-allowed}.knowledge-toolbar-row select{max-width:160px;cursor:pointer}.knowledge-toolbar-media-row{background:#fbfcfb}.knowledge-toolbar-media-row button{color:#2f714f;font-weight:700}.knowledge-upload-status{font-size:10px;color:#60836a;margin-left:6px}.knowledge-hidden-file{display:none}.knowledge-editor-surface{min-height:270px;padding:18px 20px;outline:0;font-size:14px;line-height:1.8;color:#27372e;overflow-wrap:anywhere}.is-readonly .knowledge-editor-surface{min-height:0;padding:0}.knowledge-editor-surface:focus{outline:none}.knowledge-editor-surface p{margin:0 0 10px}.knowledge-editor-surface p:last-child{margin-bottom:0}.knowledge-editor-surface h1,.knowledge-editor-surface h2,.knowledge-editor-surface h3,.knowledge-editor-surface h4{line-height:1.35;margin:18px 0 10px}.knowledge-editor-surface h1{font-size:27px}.knowledge-editor-surface h2{font-size:23px}.knowledge-editor-surface h3{font-size:19px}.knowledge-editor-surface h4{font-size:16px}.knowledge-editor-surface ul,.knowledge-editor-surface ol{padding-left:25px;margin:9px 0}.knowledge-editor-surface blockquote{border-left:3px solid #93b79e;background:#f4f8f4;margin:12px 0;padding:9px 14px;color:#5b6c60}.knowledge-editor-surface pre{background:#f3f6f4;border:1px solid #e5ebe6;padding:12px;border-radius:8px;overflow:auto;font-size:12px}.knowledge-editor-surface code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.knowledge-editor-surface hr{border:0;border-top:1px solid #dfe7e1;margin:18px 0}.knowledge-editor-surface a{color:#2e7950;text-decoration:underline}.knowledge-editor-surface table{width:100%;border-collapse:collapse;table-layout:auto;margin:12px 0}.knowledge-editor-surface th,.knowledge-editor-surface td{border:1px solid #dbe5dd;padding:8px;min-width:50px;vertical-align:top}.knowledge-editor-surface th{background:#f3f7f3;font-weight:700}.knowledge-editor-surface .rich-image-frame{display:inline-block;max-width:100%;resize:both;overflow:hidden;vertical-align:middle;box-sizing:border-box;border:1px solid #e4eae5;border-radius:8px}.knowledge-editor-surface .knowledge-image-node{position:relative;max-width:100%;background:#f7faf7}.knowledge-image-node img{max-width:100%;max-height:520px;object-fit:contain}.knowledge-media-fallback{display:none;position:absolute;inset:0;align-items:center;justify-content:center;background:#f4f7f4;color:#8c9990;font-size:10px}.knowledge-image-node.is-unresolved .knowledge-media-fallback{display:flex}.knowledge-image-node.is-unresolved img{opacity:0}.knowledge-attachment-node,.knowledge-editor-surface .rich-attachment{display:inline-flex;align-items:center;gap:7px;border:1px solid #dfe9e2;background:#f6faf6;border-radius:8px;padding:7px 10px;margin:3px;color:#397452;font-size:11px;text-decoration:none;cursor:pointer}.knowledge-editor-footnote{padding:9px 12px;background:#fbfcfb;border-top:1px solid #eef2ee;font-size:9px;line-height:1.6;color:#8a968e}.knowledge-editor-surface .is-empty:first-child:before{content:attr(data-placeholder);float:left;color:#9da8a0;pointer-events:none;height:0}.ProseMirror-focused{outline:0}.tiptap:focus{outline:0}
++@media(max-width:1100px){.knowledge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.knowledge-detail-footer{flex-wrap:wrap}.knowledge-detail-width{order:3;width:100%;justify-content:flex-end}}
++@media(max-width:720px){.knowledge-grid{grid-template-columns:1fr}.knowledge-modal-backdrop{padding:8px}.knowledge-edit-modal,.knowledge-detail-modal{max-height:96vh;border-radius:13px}.knowledge-modal-head{padding:16px}.knowledge-edit-form{padding:15px}.knowledge-detail-body{padding:16px}.knowledge-detail-footer{padding:10px;gap:8px}.knowledge-detail-width{min-width:0}.knowledge-detail-width input{flex:1}.knowledge-detail-actions{margin-left:auto}.knowledge-detail-head h2{font-size:17px}.knowledge-toolbar-row{gap:4px;padding:7px}.knowledge-toolbar-row button,.knowledge-toolbar-row select{font-size:9px;padding:4px 6px}.knowledge-editor-surface{min-height:220px;padding:13px;font-size:13px}.knowledge-add-strip{align-items:flex-start;flex-wrap:wrap}.knowledge-add-strip .text-link{margin-left:35px}}
+diff --git a/src/types/legacy-globals.d.ts b/src/types/legacy-globals.d.ts
+index c9293a4d6a2e503eb6dc6ed3dee1c573ccd10ad0..4587f12181235ab4bc5cf07d53661e03f776aa4f 100644
+--- a/src/types/legacy-globals.d.ts
++++ b/src/types/legacy-globals.d.ts
+@@ -6,8 +6,13 @@ interface LegacyWorkspaceSchema {
+ 
+ interface LegacyMediaStore {
+   isReference(value: string): boolean;
++  put(blob: Blob, metadata?: { name?: string; mime?: string; type?: string }): Promise<string>;
++  putManyDeduplicated(items: Array<{ blob: Blob; name?: string; mime?: string; type?: string }>): Promise<{ references: string[]; createdReferences: string[]; reusedCount: number }>;
+   getBlob(reference: string): Promise<Blob>;
+-  list(): Promise<Array<{ reference: string; name: string; type: string; size: number }>>;
++  getObjectUrl(reference: string): Promise<string>;
++  deleteMany(references: string[]): Promise<number>;
++  deleteManyIf?(references: string[], shouldDelete: (reference: string, record: { lastReferencedAt?: number }) => boolean): Promise<number>;
++  list(): Promise<Array<{ reference: string; name: string; type: string; size: number; createdAt?: number; lastReferencedAt?: number }>>;
+   estimate(): Promise<StorageEstimate | null>;
+ }
+ 
+diff --git a/src/views/KnowledgeView.vue b/src/views/KnowledgeView.vue
+new file mode 100644
+index 0000000000000000000000000000000000000000..84708d2bbb3b09f2ba8e892a56cc7529e9f5000f
+--- /dev/null
++++ b/src/views/KnowledgeView.vue
+@@ -0,0 +1,266 @@
++<script setup lang="ts">
++import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue';
++import type { KnowledgeNote } from '../domain/workspace/types';
++import type { KnowledgeUndoEntry, KnowledgeNoteInput } from '../stores/workspace';
++import { useWorkspaceStore } from '../stores/workspace';
++import { createKnowledgeExcerpt, normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
++import { knowledgeEditorInitialHtml, sanitizeKnowledgeHtml } from '../domain/knowledge/knowledge-html';
++import KnowledgeEditor from '../components/knowledge/KnowledgeEditor.vue';
++
++const WIDTH_KEY = 'embedded-lab-knowledge-detail-width-v1';
++const WIDTH_MIN = 720;
++const WIDTH_MAX = 1480;
++const WIDTH_DEFAULT = 1080;
++
++const store = useWorkspaceStore();
++const filters = reactive({ category: '全部', query: '' });
++const dialog = ref<'closed' | 'create' | 'edit' | 'view'>('closed');
++const selectedId = ref<string | null>(null);
++const expectedNote = ref<KnowledgeNote | null>(null);
++const busy = ref(false);
++const mediaUploading = ref(false);
++const richEditor = ref<{ commitUploads: (content: string) => void; isUploading: () => boolean } | null>(null);
++const pageError = ref('');
++const notice = ref('');
++const draft = reactive({ title: '', category: '', content: '' });
++const detailWidth = ref(loadDetailWidth());
++
++const selectedNote = computed(() => store.workspace.notes.find((note) => note.id === selectedId.value) ?? null);
++const latestUndo = computed(() => store.knowledgeUndoItems.at(-1) ?? null);
++const isFormOpen = computed(() => dialog.value === 'create' || dialog.value === 'edit');
++const categories = computed(() => [...new Set(store.workspace.notes.map((note) => (note.category || '未分类').trim() || '未分类'))].sort((a, b) => a.localeCompare(b, 'zh-CN')));
++const noteExcerptCache = new WeakMap<KnowledgeNote, { content: string; excerpt: string }>();
++function noteExcerpt(note: KnowledgeNote, maxLength = 230): string {
++  const content = String(note.content || '');
++  let cached = noteExcerptCache.get(note);
++  if (!cached || cached.content !== content) {
++    cached = { content, excerpt: createKnowledgeExcerpt(content, 4000) };
++    noteExcerptCache.set(note, cached);
++  }
++  return cached.excerpt.slice(0, maxLength);
++}
++const filteredNotes = computed(() => {
++  const query = filters.query.trim().toLocaleLowerCase();
++  return [...store.workspace.notes]
++    .filter((note) => filters.category === '全部' || (note.category || '未分类').trim() === filters.category)
++    .filter((note) => !query || `${note.title} ${note.category} ${noteExcerpt(note, 4000)}`.toLocaleLowerCase().includes(query))
++    .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
++});
++const groupedNotes = computed(() => {
++  const groups = new Map<string, KnowledgeNote[]>();
++  for (const note of filteredNotes.value) {
++    const name = (note.category || '未分类').trim() || '未分类';
++    if (!groups.has(name)) groups.set(name, []);
++    groups.get(name)?.push(note);
++  }
++  return [...groups.entries()];
++});
++
++function loadDetailWidth(): number {
++  try {
++    const value = Number(localStorage.getItem(WIDTH_KEY));
++    return Number.isFinite(value) && value > 0 ? Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.round(value))) : WIDTH_DEFAULT;
++  } catch { return WIDTH_DEFAULT; }
++}
++function saveDetailWidth(value: number) {
++  detailWidth.value = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.round(value)));
++  try { localStorage.setItem(WIDTH_KEY, String(detailWidth.value)); } catch { /* local preference is optional */ }
++}
++function formatDate(value?: string): string {
++  if (!value) return '尚未记录日期';
++  const date = new Date(value);
++  if (!Number.isFinite(date.getTime())) return '日期未知';
++  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
++}
++function resetDraft() { Object.assign(draft, { title: '', category: '', content: '' }); }
++function closeDialog() {
++  if (busy.value || mediaUploading.value) return;
++  dialog.value = 'closed';
++  selectedId.value = null;
++  expectedNote.value = null;
++  pageError.value = '';
++}
++function openCreate() {
++  resetDraft();
++  expectedNote.value = null;
++  selectedId.value = null;
++  pageError.value = '';
++  dialog.value = 'create';
++}
++function openDetails(note: KnowledgeNote) {
++  selectedId.value = note.id;
++  expectedNote.value = null;
++  dialog.value = 'view';
++  pageError.value = '';
++}
++function openEdit(note: KnowledgeNote) {
++  selectedId.value = note.id;
++  expectedNote.value = JSON.parse(JSON.stringify(note)) as KnowledgeNote;
++  Object.assign(draft, {
++    title: note.title,
++    category: note.category || '',
++    content: knowledgeEditorInitialHtml(note.content || ''),
++  });
++  pageError.value = '';
++  dialog.value = 'edit';
++}
++function openCreateDraft() {
++  openCreate();
++}
++async function saveNote() {
++  if (busy.value || mediaUploading.value) return;
++  pageError.value = '';
++  let clean: ReturnType<typeof normalizeKnowledgeNoteInput>;
++  try {
++    const html = sanitizeKnowledgeHtml(draft.content);
++    const plainText = createKnowledgeExcerpt(html, 1000);
++    const containsMedia = /<img\b|class=["'][^"']*rich-attachment/i.test(html);
++    if (!plainText && !containsMedia) throw new Error('请填写正文，或至少插入一张图片/一个附件。');
++    clean = normalizeKnowledgeNoteInput({ ...draft, content: html });
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '知识卡片内容无效。';
++    return;
++  }
++  busy.value = true;
++  try {
++    const input: KnowledgeNoteInput = clean;
++    if (dialog.value === 'edit' && selectedId.value) {
++      await store.updateKnowledgeNote(selectedId.value, input, expectedNote.value || undefined);
++      notice.value = '知识卡片已保存。';
++    } else {
++      const created = await store.createKnowledgeNote(input);
++      selectedId.value = created.id;
++      notice.value = '知识卡片已添加。';
++    }
++    richEditor.value?.commitUploads(clean.content);
++    dialog.value = 'closed';
++    expectedNote.value = null;
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '保存知识卡片失败。';
++  } finally { busy.value = false; }
++}
++async function deleteNote(note: KnowledgeNote) {
++  if (busy.value) return;
++  if (!window.confirm(`确定删除“${note.title}”吗？删除后可在 10 秒内撤销。`)) return;
++  busy.value = true;
++  pageError.value = '';
++  try {
++    const entry = await store.deleteKnowledgeNote(note.id);
++    notice.value = `已删除「${entry.label}」。`;
++    dialog.value = 'closed';
++    selectedId.value = null;
++    expectedNote.value = null;
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '删除知识卡片失败。';
++  } finally { busy.value = false; }
++}
++async function undoDelete(entry: KnowledgeUndoEntry) {
++  if (busy.value) return;
++  busy.value = true;
++  pageError.value = '';
++  try {
++    const restored = await store.undoDeleteKnowledgeNote(entry.id);
++    notice.value = restored ? `已恢复「${entry.label}」。` : '撤销期限已过，这张知识卡片无法恢复。';
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '恢复知识卡片失败。';
++  } finally { busy.value = false; }
++}
++function handleMediaError(event: Event) {
++  const detail = (event as CustomEvent<string>).detail;
++  pageError.value = detail || '附件读取失败。';
++}
++onMounted(() => window.addEventListener('zhixing-error', handleMediaError));
++onBeforeUnmount(() => window.removeEventListener('zhixing-error', handleMediaError));
++
++const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
++const settingsHref = `${import.meta.env.BASE_URL}#/settings`;
++</script>
++
++<template>
++  <div class="page-stack knowledge-page">
++    <section class="page-intro">
++      <div><span class="overline">KNOWLEDGE LIBRARY</span><h2>我的知识库</h2><p>把项目复盘、方法经验、代码片段和重要想法沉淀成可检索的知识卡片。</p></div>
++      <button class="button button-primary" type="button" @click="openCreate">＋ 写一张知识卡片</button>
++    </section>
++
++    <div v-if="store.legacyUpdateAvailable" class="notice-panel warning-panel">
++      <div><b>检测到旧版数据有更新</b><p>旧版知识卡片可能有新的编辑内容。请先前往设置检查并导入需要保留的快照。</p></div>
++      <a :href="settingsHref" class="text-link">前往数据迁移 →</a>
++    </div>
++    <div v-if="pageError" class="error-panel" role="alert"><b>知识库操作未完成</b><p>{{ pageError }}</p></div>
++    <div v-if="notice" class="notice-panel knowledge-notice" role="status"><span>{{ notice }}</span><button type="button" @click="notice = ''">知道了</button></div>
++    <div v-if="latestUndo" class="notice-panel knowledge-undo-panel" role="status">
++      <span>刚刚删除：{{ latestUndo.label }}</span>
++      <button type="button" :disabled="busy" @click="undoDelete(latestUndo)">撤销删除</button>
++      <small>撤销有效期 10 秒</small>
++    </div>
++
++    <section class="knowledge-browser content-panel">
++      <div class="knowledge-browser-top">
++        <div><b>按分类浏览</b><small>选择分类聚焦主题，或使用搜索查找标题和正文内容。</small></div>
++        <strong>{{ filteredNotes.length }} <small>/ {{ store.workspace.notes.length }} 张卡片</small></strong>
++      </div>
++      <div class="knowledge-filter-row" role="group" aria-label="知识卡片分类筛选">
++        <button type="button" class="filter-chip" :class="{ active: filters.category === '全部' }" @click="filters.category = '全部'">全部 <span>{{ store.workspace.notes.length }}</span></button>
++        <button v-for="category in categories" :key="category" type="button" class="filter-chip" :class="{ active: filters.category === category }" @click="filters.category = category">{{ category }} <span>{{ store.workspace.notes.filter((note) => (note.category || '未分类').trim() === category).length }}</span></button>
++      </div>
++      <label class="knowledge-search"><span>⌕</span><input v-model="filters.query" type="search" placeholder="搜索标题、分类或正文关键词…" aria-label="搜索知识卡片" /><button v-if="filters.query" type="button" @click="filters.query = ''">清空</button></label>
++    </section>
++
++    <section v-if="filteredNotes.length" class="knowledge-results">
++      <section v-for="[category, notes] in groupedNotes" :key="category" class="knowledge-category-section">
++        <div class="knowledge-category-heading"><div><span class="overline">KNOWLEDGE CATEGORY</span><h3>{{ category }}</h3></div><span>{{ notes.length }} 张卡片</span></div>
++        <div class="knowledge-grid">
++          <article v-for="note in notes" :key="note.id" class="knowledge-card">
++            <button class="knowledge-card-open" type="button" @click="openDetails(note)">
++              <span class="knowledge-card-category">{{ note.category || '未分类' }}</span>
++              <strong>{{ note.title }}</strong>
++              <p>{{ noteExcerpt(note, 230) || '这张卡片包含图片或附件内容。' }}</p>
++              <small>{{ formatDate(note.updatedAt || note.createdAt) }}</small>
++            </button>
++            <div class="knowledge-card-actions"><button type="button" @click="openEdit(note)">编辑</button><button type="button" class="danger-text" @click="deleteNote(note)">删除</button></div>
++          </article>
++        </div>
++      </section>
++    </section>
++    <section v-else class="knowledge-empty content-panel">
++      <span>✦</span>
++      <b>{{ store.workspace.notes.length ? '没有找到符合条件的卡片' : '知识库还没有内容' }}</b>
++      <p>{{ store.workspace.notes.length ? '尝试调整分类筛选或搜索词。' : '可以从一次项目复盘、一条排错经验或一个值得继续研究的问题开始。' }}</p>
++      <button v-if="!store.workspace.notes.length" class="button button-primary" type="button" @click="openCreateDraft">写第一张卡片</button>
++      <button v-else class="button button-secondary" type="button" @click="filters.category = '全部'; filters.query = ''">清除筛选</button>
++    </section>
++
++    <section class="knowledge-add-strip">
++      <span>✦</span><div><b>持续积累，逐渐形成自己的知识体系</b><small>新增内容会自动保存在本机工作区；媒体附件按用户权限存储。</small></div>
++      <button type="button" class="text-link" @click="openCreate">新建卡片 →</button>
++    </section>
++    <p class="knowledge-legacy-footnote">如需处理尚未迁移的历史媒体或完整 ZIP 备份，请使用 <a :href="legacyHref">V21.2.10 完整工作台</a>。本阶段保留旧媒体引用格式，不会删除旧附件。</p>
++
++    <div v-if="isFormOpen" class="knowledge-modal-backdrop" @click.self="closeDialog">
++      <section class="knowledge-edit-modal" role="dialog" aria-modal="true" :aria-label="dialog === 'create' ? '新增知识卡片' : '编辑知识卡片'">
++        <header class="knowledge-modal-head"><div><span class="overline">KNOWLEDGE NOTE</span><h2>{{ dialog === 'create' ? '新建知识卡片' : '编辑知识卡片' }}</h2><p>标题和分类用于整理与检索，正文支持富文本及媒体附件。</p></div><button type="button" class="modal-close" aria-label="关闭" :disabled="busy || mediaUploading" @click="closeDialog">×</button></header>
++        <form class="knowledge-edit-form" @submit.prevent="saveNote">
++          <label>标题 <span>*</span><input v-model="draft.title" required maxlength="160" placeholder="例如：项目复盘的五个关键问题" /></label>
++          <label>分类 / 标签<input v-model="draft.category" maxlength="80" placeholder="例如：方法、项目复盘、排错经验" /></label>
++          <div class="knowledge-editor-label">正文与格式 <span>*</span></div>
++          <KnowledgeEditor ref="richEditor" v-model="draft.content" :editable="true" @error="pageError = $event" @uploading="mediaUploading = $event" />
++          <p v-if="pageError" class="knowledge-form-error" role="alert">{{ pageError }}</p>
++          <footer class="knowledge-modal-actions"><button type="button" class="button button-secondary" :disabled="busy || mediaUploading" @click="closeDialog">取消</button><button type="submit" class="button button-primary" :disabled="busy || mediaUploading">{{ mediaUploading ? '附件处理中…' : busy ? '保存中…' : '保存知识卡片' }}</button></footer>
++        </form>
++      </section>
++    </div>
++
++    <div v-if="dialog === 'view' && selectedNote" class="knowledge-modal-backdrop" @click.self="closeDialog">
++      <section class="knowledge-detail-modal" role="dialog" aria-modal="true" aria-label="知识卡片详情" :style="{ '--knowledge-detail-width': `${detailWidth}px` }">
++        <header class="knowledge-modal-head knowledge-detail-head"><div><span class="knowledge-card-category">{{ selectedNote.category || '未分类' }}</span><h2>{{ selectedNote.title }}</h2><p>创建于 {{ formatDate(selectedNote.createdAt) }}<span v-if="selectedNote.updatedAt"> · 更新于 {{ formatDate(selectedNote.updatedAt) }}</span></p></div><button type="button" class="modal-close" aria-label="关闭" @click="closeDialog">×</button></header>
++        <div class="knowledge-detail-body"><KnowledgeEditor :model-value="knowledgeEditorInitialHtml(selectedNote.content || '')" :editable="false" /></div>
++        <footer class="knowledge-detail-footer">
++          <button type="button" class="button button-danger-ghost" @click="deleteNote(selectedNote)">删除卡片</button>
++          <div class="knowledge-detail-width"><label for="knowledge-detail-width">阅读宽度</label><input id="knowledge-detail-width" type="range" :min="WIDTH_MIN" :max="WIDTH_MAX" step="1" :value="detailWidth" @input="saveDetailWidth(Number(($event.target as HTMLInputElement).value))" /><output>{{ detailWidth }} px</output><button type="button" @click="saveDetailWidth(WIDTH_DEFAULT)">默认</button></div>
++          <div class="knowledge-detail-actions"><button type="button" class="button button-secondary" @click="closeDialog">关闭</button><button type="button" class="button button-primary" @click="openEdit(selectedNote)">编辑内容</button></div>
++        </footer>
++      </section>
++    </div>
++  </div>
++</template>
+diff --git a/tests/knowledge-domain.test.mjs b/tests/knowledge-domain.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c05886e3e3b62d88f0780ae51263a5978331d1ca
+--- /dev/null
++++ b/tests/knowledge-domain.test.mjs
+@@ -0,0 +1,63 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {
++  MAX_KNOWLEDGE_CATEGORY_CHARS,
++  MAX_KNOWLEDGE_CONTENT_CHARS,
++  MAX_KNOWLEDGE_MEDIA_BYTES,
++  MAX_KNOWLEDGE_TITLE_CHARS,
++  collectKnowledgeMediaReferences,
++  createKnowledgeExcerpt,
++  extractKnowledgePlainText,
++  isKnowledgeMediaReference,
++  normalizeKnowledgeNoteInput,
++} from '../src/domain/knowledge/knowledge-utils.mjs';
++
++const localRef = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440000';
++const cloudRef = 'supabase-storage://knowledge-media/550e8400-e29b-41d4-a716-446655440000/notes-image.png';
++
++test('knowledge note input trims fields and preserves rich HTML content', () => {
++  const content = '<p><strong>关键结论</strong>：可复用。</p>';
++  assert.deepEqual(normalizeKnowledgeNoteInput({ title: ' 复盘 ', category: ' 项目 ', content }), {
++    title: '复盘', category: '项目', content,
++  });
++});
++
++test('knowledge title is required and title, category and content limits are enforced', () => {
++  assert.throws(() => normalizeKnowledgeNoteInput({ title: ' ', content: 'x' }), /标题/);
++  assert.throws(() => normalizeKnowledgeNoteInput({ title: 't'.repeat(MAX_KNOWLEDGE_TITLE_CHARS + 1), content: 'x' }), /标题/);
++  assert.throws(() => normalizeKnowledgeNoteInput({ title: 'x', category: 'c'.repeat(MAX_KNOWLEDGE_CATEGORY_CHARS + 1), content: 'x' }), /分类/);
++  assert.throws(() => normalizeKnowledgeNoteInput({ title: 'x', content: 'x'.repeat(MAX_KNOWLEDGE_CONTENT_CHARS + 1) }), /正文/);
++});
++
++test('blank category receives a stable fallback without mutating the input', () => {
++  const input = { title: '笔记', category: '  ', content: '正文' };
++  assert.equal(normalizeKnowledgeNoteInput(input).category, '未分类');
++  assert.equal(input.category, '  ');
++});
++
++test('plain text extraction removes markup, code fences and list syntax for searchable excerpts', () => {
++  assert.equal(extractKnowledgePlainText('<h2>复盘</h2><p>第一步 <strong>核对</strong></p><ul><li>测试</li></ul>'), '复盘 第一步 核对 测试');
++  assert.equal(createKnowledgeExcerpt('这是一个用于搜索的较长正文', 7), '这是一个用于搜');
++  assert.equal(createKnowledgeExcerpt('正文', -1), '');
++});
++
++test('local and private-storage media references are recognized strictly', () => {
++  assert.equal(isKnowledgeMediaReference(localRef), true);
++  assert.equal(isKnowledgeMediaReference(cloudRef), true);
++  assert.equal(isKnowledgeMediaReference('indexeddb-media://not-a-uuid'), false);
++  assert.equal(isKnowledgeMediaReference('supabase-storage://public/550e8400-e29b-41d4-a716-446655440000/file.pdf'), false);
++  assert.equal(isKnowledgeMediaReference('https://example.com/image.png'), false);
++});
++
++test('media collector deduplicates images and downloadable attachments but ignores arbitrary links', () => {
++  const html = `<p><img src="${localRef}" data-media-ref="${localRef}"></p>`
++    + `<a class="rich-attachment" download="brief.pdf" href="${cloudRef}">brief.pdf</a>`
++    + '<a href="https://example.com">external link</a>'
++    + `<img src="${localRef}">`;
++  assert.deepEqual(collectKnowledgeMediaReferences(html), [localRef, cloudRef]);
++});
++
++test('per-file limit remains 50 MiB and the content budget remains compatible with legacy notes', () => {
++  assert.equal(MAX_KNOWLEDGE_MEDIA_BYTES, 50 * 1024 * 1024);
++  assert.equal(MAX_KNOWLEDGE_CONTENT_CHARS, 1_000_000);
++});
+diff --git a/tests/knowledge-store-contract.test.mjs b/tests/knowledge-store-contract.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a69945600cbd2f201c5a7377b925b029ec6b6988
+--- /dev/null
++++ b/tests/knowledge-store-contract.test.mjs
+@@ -0,0 +1,48 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++
++const store = fs.readFileSync(new URL('../src/stores/workspace.ts', import.meta.url), 'utf8');
++const view = fs.readFileSync(new URL('../src/views/KnowledgeView.vue', import.meta.url), 'utf8');
++const editor = fs.readFileSync(new URL('../src/components/knowledge/KnowledgeEditor.vue', import.meta.url), 'utf8');
++const media = fs.readFileSync(new URL('../src/services/knowledgeMediaRepository.ts', import.meta.url), 'utf8');
++const router = fs.readFileSync(new URL('../src/app/router.ts', import.meta.url), 'utf8');
++
++test('knowledge CRUD operations use the atomic IndexedDB mutation path and optimistic edit snapshots', () => {
++  assert.match(store, /async function createKnowledgeNote\([\s\S]*?return commitMutation\(/);
++  assert.match(store, /async function updateKnowledgeNote\([\s\S]*?return commitMutation\(/);
++  assert.match(store, /expectedNote && JSON\.stringify\(current\) !== JSON\.stringify\(expectedNote\)/);
++  assert.match(store, /async function deleteKnowledgeNote\([\s\S]*?commitMutation\(/);
++});
++
++test('knowledge delete undo is session-persisted, time-limited and restored only when the note is absent', () => {
++  assert.match(store, /KNOWLEDGE_UNDO_WINDOW_MS = 10_000/);
++  assert.match(store, /restoreKnowledgeUndoQueue\(\)/);
++  assert.match(store, /entry\.expiresAt > now/);
++  assert.match(store, /draft\.notes\.some\(\(note\) => note\.id === entry\.note\.id\)/);
++  assert.match(store, /clearKnowledgeUndoQueue\(\)/);
++});
++
++test('knowledge editor commits uploads only after the parent save and discards uncommitted uploads on unmount', () => {
++  assert.match(view, /richEditor\.value\?\.commitUploads\(clean\.content\)/);
++  assert.match(view, /@uploading="mediaUploading = \$event"/);
++  assert.match(view, /:disabled="busy \|\| mediaUploading"/);
++  assert.match(editor, /async function discardPendingUploads\(\)/);
++  assert.match(editor, /onBeforeUnmount\(\(\) => \{/);
++  assert.match(editor, /collectKnowledgeMediaReferences\(content\)/);
++});
++
++test('local media cleanup is guarded by created-object timestamps, current note references and cross-tab leases', () => {
++  assert.match(media, /putManyDeduplicated/);
++  assert.match(media, /createdReferences\.includes\(reference\)/);
++  assert.match(media, /deleteManyIf/);
++  assert.match(media, /lastReferencedAt/);
++  assert.match(media, /embedded-lab-media-lease-v1:/);
++  assert.match(media, /collectLiveMediaReferences/);
++});
++
++test('knowledge route points to the new Vue knowledge page while legacy entry remains available from the view', () => {
++  assert.match(router, /import KnowledgeView from '\.\.\/views\/KnowledgeView\.vue'/);
++  assert.match(router, /path: '\/knowledge'.*component: KnowledgeView/);
++  assert.match(view, /legacyHref/);
++});

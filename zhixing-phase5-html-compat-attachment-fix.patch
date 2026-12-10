@@ -1,0 +1,15 @@
+--- a/src/domain/knowledge/knowledge-html.ts
++++ b/src/domain/knowledge/knowledge-html.ts
+@@ -169,7 +169,11 @@
+     const reference = anchor.getAttribute('data-media-ref') || anchor.getAttribute('data-storage-ref') || anchor.getAttribute('href') || '';
+     if (!SAFE_MEDIA_REF.test(reference)) return;
+     anchor.setAttribute(reference.startsWith('indexeddb-media:') ? 'media-ref' : 'storage-ref', reference);
+-    anchor.setAttribute('href', mediaPlaceholder);
++    // DOMPurify may drop a non-standard scheme from href even when a temporary
++    // HTTPS URL is supplied (for example when an imported download anchor is
++    // normalized by the browser). Keep the validated opaque reference in an
++    // explicitly allow-listed attribute and restore href only after sanitizing.
++    anchor.removeAttribute('href');
+   });
+   const sanitized = DOMPurify.sanitize(sourceDocument.body.innerHTML, {
+     ALLOWED_TAGS,

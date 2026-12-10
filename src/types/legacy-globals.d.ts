@@ -6,8 +6,13 @@ interface LegacyWorkspaceSchema {
 
 interface LegacyMediaStore {
   isReference(value: string): boolean;
+  put(blob: Blob, metadata?: { name?: string; mime?: string; type?: string }): Promise<string>;
+  putManyDeduplicated(items: Array<{ blob: Blob; name?: string; mime?: string; type?: string }>): Promise<{ references: string[]; createdReferences: string[]; reusedCount: number }>;
   getBlob(reference: string): Promise<Blob>;
-  list(): Promise<Array<{ reference: string; name: string; type: string; size: number }>>;
+  getObjectUrl(reference: string): Promise<string>;
+  deleteMany(references: string[]): Promise<number>;
+  deleteManyIf?(references: string[], shouldDelete: (reference: string, record: { lastReferencedAt?: number }) => boolean): Promise<number>;
+  list(): Promise<Array<{ reference: string; name: string; type: string; size: number; createdAt?: number; lastReferencedAt?: number }>>;
   estimate(): Promise<StorageEstimate | null>;
 }
 
