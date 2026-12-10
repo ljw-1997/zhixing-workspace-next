@@ -49,7 +49,7 @@ test('MIME and extension normalization do not accept executable SVG images', () 
   assert.equal(getPrivateMediaExtension('image/jpeg', 'photo.jpeg'), 'jpg');
   assert.equal(getPrivateMediaExtension('application/x-zip-compressed', 'archive.zip'), 'zip');
   assert.equal(getPrivateMediaExtension('application/octet-stream', 'report.bin'), 'bin');
-  assert.throws(() => normalizePrivateMediaMime('text/html'), /MIME/);
+  assert.throws(() => normalizePrivateMediaMime('not-a-mime'), /MIME/);
   assert.throws(() => normalizePrivateMediaMime('image/png\u0000'), /MIME/);
   assert.equal(isSupportedPrivateMediaMime('image/svg+xml'), false);
   assert.equal(isSupportedPrivateMediaMime('text/html'), false);
