@@ -70,6 +70,10 @@ export interface LedgerTransactionInput {
   note?: string;
 }
 
+function hasInvalidFingerprint(value: unknown): boolean {
+  return typeof value !== 'string' || !/^[a-f0-9]{8}:[0-9]+$/i.test(value);
+}
+
 const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
 const RESOURCE_UNDO_KEY = 'zhixing-workspace-next.resource-delete-undo.v1';
 const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
@@ -361,6 +365,45 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       persistUndoQueue([]);
       clearResourceUndoQueue();
       clearKnowledgeUndoQueue();
+    } catch (cause) {
+      error.value = (cause as Error).message;
+      throw cause;
+    } finally { loading.value = false; }
+  }
+
+  /**
+   * Commit cloud-confirmed media URI rewrites without treating the operation as
+   * a remote pull. The original IndexedDB media remains in place; the recovery
+   * row preserves the pre-rewrite workspace and its local media references.
+   */
+  async function applyMediaReferenceRewrite(candidate: unknown, expectedFingerprint: string): Promise<WorkspaceV5> {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+    if (legacyUpdateAvailable.value) {
+      throw new Error('检测到另一个标签页或旧版工作台有尚未处理的更新。请先导入并检查最新快照，再替换媒体引用。');
+    }
+    if (hasInvalidFingerprint(expectedFingerprint)) {
+      throw new Error('媒体引用替换缺少有效的本地工作区指纹。');
+    }
+    const normalized = normalizeWorkspace(candidate, { strict: true }) as WorkspaceV5;
+    const current = await getWorkspaceRow();
+    if (!current || current.fingerprint !== expectedFingerprint) {
+      throw new Error('媒体上传期间本地工作区已发生变化。云端快照已保留，但本机新修改未被覆盖；请重新读取云端 revision 后再同步。');
+    }
+    loading.value = true;
+    error.value = '';
+    try {
+      const row = await replaceWorkspaceIfFingerprint(
+        normalized,
+        current.source,
+        expectedFingerprint,
+        '云端确认媒体上传后替换本地引用之前的自动恢复快照',
+        () => assertLegacyMirrorMatches(expectedFingerprint),
+      );
+      updateFromRow(row);
+      mirrorLegacyWorkspace(row.state);
+      return row.state;
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -930,7 +973,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, applyRemote, markExternalWorkspaceUpdate, restoreFromFullZip,
+    init, refreshFromLegacy, importJson, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
