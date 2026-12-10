@@ -1,0 +1,132 @@
+import type { User } from '@supabase/supabase-js';
+import type { WorkspaceV5 } from '../domain/workspace/types';
+import { getSupabaseClient } from '../infrastructure/supabase/client';
+import { collectWorkspaceMediaReferences } from '../domain/workspace/workspace-normalizer.mjs';
+
+const TABLE = 'embedded_learning_workspaces';
+
+export interface RemoteWorkspace {
+  user_id: string;
+  state: WorkspaceV5;
+  revision: number;
+  updated_at: string | null;
+}
+
+export type PushResult =
+  | { status: 'saved'; revision: number; updatedAt: string }
+  | { status: 'conflict'; current: RemoteWorkspace | null };
+
+export async function getSignedInUser(): Promise<User | null> {
+  const client = await getSupabaseClient();
+  if (!client) return null;
+  const { data, error } = await client.auth.getUser();
+  if (error) throw error;
+  return data.user;
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<User> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  if (!data.user) throw new Error('登录成功但未返回用户信息。');
+  return data.user;
+}
+
+export async function signUpWithPassword(email: string, password: string): Promise<{ user: User | null; needsEmailConfirmation: boolean }> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const { data, error } = await client.auth.signUp({ email, password });
+  if (error) throw error;
+  return { user: data.user, needsEmailConfirmation: !data.session };
+}
+
+export async function signOut(): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  const { error } = await client.auth.signOut();
+  if (error) throw error;
+}
+
+export async function fetchRemoteWorkspace(): Promise<RemoteWorkspace | null> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const user = await getSignedInUser();
+  if (!user) throw new Error('请先登录 Supabase。');
+  const { data, error } = await client
+    .from(TABLE)
+    .select('user_id,state,revision,updated_at')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return {
+    user_id: data.user_id,
+    state: data.state as WorkspaceV5,
+    revision: Number(data.revision) || 1,
+    updated_at: data.updated_at,
+  };
+}
+
+/**
+ * Revision compare-and-swap. This method never overwrites a remote version unless
+ * the caller provides the exact revision it most recently reviewed.
+ */
+export async function pushWorkspaceWithRevision(
+  state: WorkspaceV5,
+  expectedRevision: number,
+): Promise<PushResult> {
+  const unresolvedMedia = collectWorkspaceMediaReferences(state).filter((reference: string) =>
+    /^(?:indexeddb-media:\/\/|data:|blob:)/i.test(reference),
+  );
+  if (unresolvedMedia.length) {
+    throw new Error(`工作区仍包含 ${unresolvedMedia.length} 个本地/内嵌媒体引用。当前新同步服务只同步工作区 JSON，不会上传媒体二进制；为避免其他设备出现破图，先在“完整旧版工作台”完成一次媒体云同步，再读取云端版本并拉取云端快照。`);
+  }
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const user = await getSignedInUser();
+  if (!user) throw new Error('请先登录 Supabase。');
+  const now = new Date().toISOString();
+
+  if (expectedRevision === 0) {
+    const { data, error } = await client
+      .from(TABLE)
+      .insert({ user_id: user.id, state, revision: 1, updated_at: now })
+      .select('user_id,state,revision,updated_at')
+      .maybeSingle();
+    if (error) {
+      if (error.code === '23505') return { status: 'conflict', current: await fetchRemoteWorkspace() };
+      throw error;
+    }
+    if (!data) return { status: 'conflict', current: await fetchRemoteWorkspace() };
+    return { status: 'saved', revision: Number(data.revision), updatedAt: data.updated_at || now };
+  }
+
+  const { data, error } = await client
+    .from(TABLE)
+    .update({ state, revision: expectedRevision + 1, updated_at: now })
+    .eq('user_id', user.id)
+    .eq('revision', expectedRevision)
+    .select('user_id,state,revision,updated_at')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return { status: 'conflict', current: await fetchRemoteWorkspace() };
+  return { status: 'saved', revision: Number(data.revision), updatedAt: data.updated_at || now };
+}
+
+export async function subscribeToRemoteWorkspace(onChange: (revision: number) => void): Promise<() => Promise<void>> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const user = await getSignedInUser();
+  if (!user) throw new Error('请先登录 Supabase。');
+  const channel = client
+    .channel(`zhixing-workspace-${user.id}`)
+    .on('postgres_changes', {
+      event: '*', schema: 'public', table: TABLE, filter: `user_id=eq.${user.id}`,
+    }, (payload: unknown) => {
+      const revision = Number((payload as { new?: { revision?: unknown } | null }).new?.revision);
+      if (Number.isFinite(revision) && revision > 0) onChange(revision);
+    })
+    .subscribe();
+  return async () => { await client.removeChannel(channel); };
+}
