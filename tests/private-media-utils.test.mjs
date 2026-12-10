@@ -54,6 +54,8 @@ test('MIME and extension normalization do not accept executable SVG images', () 
   assert.equal(isSupportedPrivateMediaMime('image/svg+xml'), false);
   assert.equal(isSupportedPrivateMediaMime('text/html'), false);
   assert.equal(isSupportedPrivateMediaMime('application/pdf'), true);
+  assert.equal(isSupportedPrivateMediaMime('application/octet-stream'), true);
+  assert.equal(getPrivateMediaExtension('application/octet-stream', 'report.pdf'), 'bin');
 });
 
 test('single-object size validation enforces the existing 50 MiB Storage cap', () => {
