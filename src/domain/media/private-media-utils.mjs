@@ -29,6 +29,12 @@ const MIME_TO_EXTENSION = Object.freeze({
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
 });
 
+const SUPPORTED_MIME_SET = new Set([
+  ...Object.keys(MIME_TO_EXTENSION),
+  'application/x-zip-compressed', 'application/x-zip', 'multipart/x-zip',
+]);
+
+
 export function isMediaUuid(value) {
   return typeof value === 'string' && UUID_RE.test(value);
 }
@@ -57,6 +63,11 @@ export function normalizePrivateMediaMime(value, fallback = 'application/octet-s
     throw new Error('附件 MIME 类型无效。');
   }
   return mime;
+}
+
+export function isSupportedPrivateMediaMime(value) {
+  try { return SUPPORTED_MIME_SET.has(normalizePrivateMediaMime(value)); }
+  catch { return false; }
 }
 
 export function getPrivateMediaExtension(mimeValue, fileName = '') {
