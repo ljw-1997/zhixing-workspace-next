@@ -13,6 +13,8 @@ import {
   summarizeCloudMediaInventory,
 } from '../domain/media/cloud-media-utils.mjs';
 import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
+import { readMediaReconciliationQueue } from '../domain/media/media-reconciliation-queue.mjs';
+import { parsePrivateMediaReference } from '../domain/media/private-media-utils.mjs';
 import { getWorkspaceRow, listRecoverySnapshots } from '../infrastructure/db/workspaceRepository';
 import { getSupabaseClient } from '../infrastructure/supabase/client';
 import { fetchRemoteWorkspace } from './supabaseWorkspaceService';
@@ -36,6 +38,7 @@ export interface CloudMediaInventoryEntry {
   referenced: boolean;
   reviewAsUnused: boolean;
   pendingCleanup: boolean;
+  pendingReconciliation: boolean;
 }
 
 export interface CloudMediaInventoryReport {
@@ -53,6 +56,9 @@ export interface CloudMediaInventoryReport {
   reviewAsUnusedObjects: number;
   reviewAsUnusedBytes: number;
   pendingCleanupObjects: number;
+  pendingReconciliationEntries: number | null;
+  pendingReconciliationPresentObjects: number | null;
+  pendingReconciliationMissingObjects: number | null;
   entries: CloudMediaInventoryEntry[];
 }
 
@@ -202,8 +208,9 @@ function collectBrowserReferences(
   ownerId: string,
   referenceCounts: Map<string, number>,
   pendingCleanupPaths: Set<string>,
+  pendingReconciliationPaths: Set<string>,
   issues: string[],
-): void {
+): boolean {
   const legacy = readJsonStorage(window.localStorage, LEGACY_STORAGE_KEY, issues);
   if (legacy.present) addWorkspaceNotes(legacy.value, ownerId, referenceCounts, issues, '旧版 localStorage 镜像');
 
@@ -280,6 +287,22 @@ function collectBrowserReferences(
     addIssue(issues, '无法完整枚举跨标签页媒体租约。');
   }
 
+  let reconciliationQueueReadable = false;
+  try {
+    const reconciliationEntries = readMediaReconciliationQueue(window.localStorage, ownerId);
+    reconciliationEntries.forEach((entry) => {
+      const parsed = parsePrivateMediaReference(entry.reference);
+      if (!parsed || parsed.ownerId !== ownerId) {
+        addIssue(issues, '新版媒体待核验队列包含无效或其他所有者的引用；云端盘点不完整。');
+        return;
+      }
+      pendingReconciliationPaths.add(parsed.path);
+    });
+    reconciliationQueueReadable = true;
+  } catch (cause) {
+    addIssue(issues, `新版媒体待核验队列无法完整读取：${(cause as Error)?.message || '未知错误'}`);
+  }
+
   const pendingQueue = readJsonStorage(window.localStorage, `${PENDING_STORAGE_GC_PREFIX}${ownerId}`, issues);
   if (pendingQueue.present) {
     if (!Array.isArray(pendingQueue.value)) addIssue(issues, '旧版云端附件重试队列格式异常。');
@@ -306,11 +329,13 @@ function collectBrowserReferences(
   } catch {
     addIssue(issues, '无法读取当前富文本编辑器草稿，媒体引用扫描不完整。');
   }
+  return reconciliationQueueReadable;
 }
 
 async function collectReferenceContext(ownerId: string, issues: string[]) {
   const referenceCounts = new Map<string, number>();
   const pendingCleanupPaths = new Set<string>();
+  const pendingReconciliationPaths = new Set<string>();
   const localRow = await getWorkspaceRow();
   if (!localRow) addIssue(issues, '当前浏览器没有已初始化的工作区，不能判定云端未引用对象。');
   else addWorkspaceNotes(localRow.state, ownerId, referenceCounts, issues, '当前本地');
@@ -330,8 +355,17 @@ async function collectReferenceContext(ownerId: string, issues: string[]) {
     }
   });
 
-  collectBrowserReferences(ownerId, referenceCounts, pendingCleanupPaths, issues);
-  return { referenceCounts, pendingCleanupPaths, localUpdatedAt: localRow?.updatedAt || '', remote };
+  const reconciliationQueueReadable = collectBrowserReferences(
+    ownerId, referenceCounts, pendingCleanupPaths, pendingReconciliationPaths, issues,
+  );
+  return {
+    referenceCounts,
+    pendingCleanupPaths,
+    pendingReconciliationPaths,
+    reconciliationQueueReadable,
+    localUpdatedAt: localRow?.updatedAt || '',
+    remote,
+  };
 }
 
 async function listStorageFolder(
@@ -405,6 +439,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
 
   let referenceCounts = new Map<string, number>();
   let pendingCleanupPaths = new Set<string>();
+  let pendingReconciliationPaths = new Set<string>();
+  let reconciliationQueueReadable = false;
   let localUpdatedAt = '';
   let remoteRevision: number | null = null;
   let remoteUpdatedAt = '';
@@ -414,6 +450,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     const context = await collectReferenceContext(ownerId, issues);
     referenceCounts = context.referenceCounts;
     pendingCleanupPaths = context.pendingCleanupPaths;
+    pendingReconciliationPaths = context.pendingReconciliationPaths;
+    reconciliationQueueReadable = context.reconciliationQueueReadable;
     localUpdatedAt = context.localUpdatedAt;
     remoteRevision = context.remote?.revision ?? null;
     remoteUpdatedAt = context.remote?.updated_at || '';
@@ -428,10 +466,12 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
   }
 
   const scanComplete = issues.length === 0;
+  const listedObjectPaths = new Set(objects.map((object) => object.path));
   const summary = summarizeCloudMediaInventory({ objects, referenceCounts, scanComplete });
   const entries: CloudMediaInventoryEntry[] = summary.entries.map((entry) => ({
     ...entry,
     pendingCleanup: pendingCleanupPaths.has(entry.path),
+    pendingReconciliation: pendingReconciliationPaths.has(entry.path),
   })).sort((left, right) => {
     if (left.referenced !== right.referenced) return left.referenced ? 1 : -1;
     return right.size - left.size;
@@ -452,6 +492,13 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     reviewAsUnusedObjects: summary.reviewAsUnusedObjects,
     reviewAsUnusedBytes: summary.reviewAsUnusedBytes,
     pendingCleanupObjects: entries.filter((entry) => entry.pendingCleanup).length,
+    pendingReconciliationEntries: reconciliationQueueReadable ? pendingReconciliationPaths.size : null,
+    pendingReconciliationPresentObjects: scanComplete && reconciliationQueueReadable
+      ? entries.filter((entry) => entry.pendingReconciliation).length
+      : null,
+    pendingReconciliationMissingObjects: scanComplete && reconciliationQueueReadable
+      ? [...pendingReconciliationPaths].filter((path) => !objects.some((object) => object.path === path)).length
+      : null,
     entries,
   };
 }

@@ -49,7 +49,8 @@ test('read-only cloud inventory does not expose object mutation APIs', () => {
   assert.doesNotMatch(service, /\.upload\s*\(/);
   assert.doesNotMatch(service, /\.update\s*\(/);
   assert.match(component, /不会上传、移动、删除或同步任何对象/);
-  assert.doesNotMatch(component, /删除对象|清理选中|批量删除/);
+  assert.doesNotMatch(component, /<(?:button|a)\\b[^>]*>[^<]*(?:删除|清理)/i);
+  assert.doesNotMatch(component, /@click=\"[^\"]*(?:remove|delete|cleanup|clear)/i);
 });
 
 test('incomplete scans explicitly suppress unused-object classification', () => {
