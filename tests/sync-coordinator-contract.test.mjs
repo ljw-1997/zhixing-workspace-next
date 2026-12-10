@@ -61,7 +61,8 @@ test('local changes are observed but never auto-pushed by the Vue watcher', () =
   assert.match(handler, /broadcastLocalChange/);
   assert.doesNotMatch(handler, /pushWorkspaceWithRetry|pushWorkspaceWithRevision/);
   assert.doesNotMatch(coordinator, /store\.applyRemote\(/);
-  assert.match(settings, /pushWorkspaceWithRetry\(snapshot, remoteRevision\.value\)/);
+  assert.match(settings, /prepareWorkspaceMediaForCloud\(snapshot/);
+  assert.match(settings, /pushWorkspaceWithRetry\(prepared\.state, remoteRevision\.value\)/);
 });
 
 test('remote pulls compare the reviewed local fingerprint inside the IndexedDB transaction', () => {
