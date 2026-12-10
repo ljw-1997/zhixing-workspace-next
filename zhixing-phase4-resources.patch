@@ -1,0 +1,1167 @@
+diff --git a/PHASE4-APPLY.md b/PHASE4-APPLY.md
+new file mode 100644
+index 0000000..f013c35
+--- /dev/null
++++ b/PHASE4-APPLY.md
+@@ -0,0 +1,50 @@
++# 第四阶段：资源收藏模块集成说明
++
++本阶段以 GitHub `main` 的第三阶段记账提交为基线。请先备份本地项目，特别是 `src/stores/workspace.ts`。
++
++## 集成方式一：覆盖文件
++
++将本 ZIP 解压到项目根目录，允许覆盖同名文件。ZIP 中的 `src/stores/workspace.ts` 是完整文件（包含第三阶段记账逻辑及第四阶段资源逻辑），不是代码片段。
++
++**覆盖已有的 4 个文件：**
++
++- `README.md`
++- `src/app/router.ts`
++- `src/stores/workspace.ts`
++- `src/styles/main.css`
++
++**新增 6 个文件：**
++
++- `docs/PHASE4-RESOURCES.md`
++- `src/domain/resources/resource-utils.mjs`
++- `src/domain/resources/resource-utils.d.mts`
++- `src/views/ResourcesView.vue`
++- `tests/resources-domain.test.mjs`
++- `tests/resources-store-contract.test.mjs`
++
++`PHASE4-APPLY.md` 为集成说明，可保留在项目根目录。
++
++## 集成方式二：应用 Git 补丁
++
++在项目根目录执行：
++
++```bash
++git apply --check zhixing-phase4-resources.patch
++git apply zhixing-phase4-resources.patch
++```
++
++补丁以第三阶段提交 `ce4d53b` 对应文件为基准。若本地 `src/stores/workspace.ts` 存在未提交的自定义改动，请先备份并人工检查冲突，不要强制覆盖。
++
++## 验证命令
++
++要求 Node.js `>=22.12.0`。从项目根目录执行：
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++资源模块复用 Workspace V5 的 `resources` 数组，不需要新增 Supabase 表或运行新的数据库迁移。新版 IndexedDB 是本地写入主存储；所有新增、修改、删除和撤销操作均经过已有工作区事务边界。
+diff --git a/README.md b/README.md
+index 0a5877e..a0ad7f1 100644
+--- a/README.md
++++ b/README.md
+@@ -20,21 +20,25 @@
+ 
+ ### 已迁移到 Vue
+ 
+-- 总览（工作区统计与最近活动）。
++- 总览：工作区统计、最近活动与模块快捷入口。
+ - 日常记录：月历、月份切换、日期跳转、领域筛选、统计、当天记录、详情、新增、编辑、删除及 10 秒撤销。
+-- 本地数据通过 Dexie 事务写入，Schema v5 严格校验。
++- 记账：交易新增/编辑/删除，记账人、事项模板和收支类别管理；支持月份/季度/全部时间、收支类型、记账人筛选，以及类别分布、人员贡献和近六个月趋势。
++- 资源收藏：新增、编辑、删除与详情查看；支持安全打开外部链接、重复 URL 拦截、全文检索、分类/标签筛选和 10 秒删除撤销。
++- 本地数据通过 Dexie 事务写入，Schema v5 严格校验；资源、日常记录和记账均使用统一的 IndexedDB 事务写入边界。
+ - 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
+ 
+ ### 仍由旧版完整模块承接
+ 
+-- 记账完整 CRUD、人员/类别/事项管理及高级统计。
+-- 资源收藏新增、编辑、去重、标签生命周期等完整交互。
+ - 知识库 Tiptap 富文本编辑体验、图片/附件上传、清理与预览。
+ - 完整 ZIP 媒体备份/恢复、媒体迁移及高级同步管理。
+ 
+-旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。
++旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。尚未迁移的知识库、附件和高级数据管理功能仍由旧版入口承接，不会因为资源收藏迁移而被删除。
+ 
+-详细记录见 [阶段状态](docs/PHASE1-STATUS.md) 和 [日常记录迁移说明](docs/PHASE2-RECORDS.md)。
++迁移记录：
++- [阶段状态](docs/PHASE1-STATUS.md)
++- [日常记录迁移说明](docs/PHASE2-RECORDS.md)
++- [记账迁移说明](docs/PHASE3-LEDGER.md)
++- [资源收藏迁移说明](docs/PHASE4-RESOURCES.md)
+ 
+ ## 本地运行与检查
+ 
+diff --git a/docs/PHASE4-RESOURCES.md b/docs/PHASE4-RESOURCES.md
+new file mode 100644
+index 0000000..a000832
+--- /dev/null
++++ b/docs/PHASE4-RESOURCES.md
+@@ -0,0 +1,40 @@
++# Phase 4 — Resource Library Migration
++
++## Scope
++
++The resources route is now a dedicated Vue page instead of the former read-only collection view. The data contract remains the V21.2.10 / workspace V5 `resources` array; no database schema migration or Supabase table is required.
++
++## User-facing behavior
++
++- Create, edit, inspect, and delete resource entries.
++- Open only absolute HTTP/HTTPS URLs in a new tab with `rel="noopener noreferrer"`.
++- Reject blank titles, non-HTTP(S) URLs, embedded URL credentials, control characters, duplicate URLs, and overlong fields.
++- Normalize URL scheme/host through the platform URL parser. URL paths remain case-sensitive during duplicate checks.
++- Filter by category and tag; category values already present in older workspaces stay visible.
++- Search title, URL, category, tag, and description.
++- Derive tag chips from resources currently in the workspace; stale tag/category selections safely fall back to the full collection.
++- Delete uses an undo snapshot for 10 seconds. The pending undo queue is session-persisted and is cleared when the entire workspace is replaced by legacy import, JSON import, or remote apply.
++
++## Architecture
++
++- `src/domain/resources/resource-utils.mjs`: URL normalization, field validation, duplicate detection, and pure list/filter view model.
++- `src/domain/resources/resource-utils.d.mts`: TypeScript declaration for the `.mjs` module.
++- `src/views/ResourcesView.vue`: resource library UI, forms, details, filtering, and undo affordance.
++- `src/stores/workspace.ts`: resource mutations routed through `commitMutation`, optimistic edit snapshot checks, duplicate checks inside the IndexedDB transaction, and timed delete undo.
++- `src/app/router.ts`: `/resources` routes to `ResourcesView.vue`; `/knowledge` remains on the read-only collection view until the rich editor and attachment lifecycle are migrated.
++
++## Validation
++
++The resource domain and store contract tests cover URL and field validation, duplicate handling, category/tag derivation, combined filters, stale-filter recovery, IndexedDB mutation boundaries, optimistic concurrency checks, undo restoration, and safe external-link attributes.
++
++Run:
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++The existing V21.2.10 legacy regression suite remains part of CI and must continue to pass.
+diff --git a/src/app/router.ts b/src/app/router.ts
+index 30a4ffc..f589b1c 100644
+--- a/src/app/router.ts
++++ b/src/app/router.ts
+@@ -2,6 +2,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
+ import DashboardView from '../views/DashboardView.vue';
+ import RecordsView from '../views/RecordsView.vue';
+ import CollectionView from '../views/CollectionView.vue';
++import ResourcesView from '../views/ResourcesView.vue';
+ import LedgerView from '../views/LedgerView.vue';
+ import SettingsView from '../views/SettingsView.vue';
+ 
+@@ -10,7 +11,7 @@ export const router = createRouter({
+   routes: [
+     { path: '/', name: 'dashboard', component: DashboardView, meta: { title: '总览' } },
+     { path: '/records', name: 'records', component: RecordsView, meta: { title: '日常记录' } },
+-    { path: '/resources', name: 'resources', component: CollectionView, props: { collection: 'resources', title: '资源收藏', description: '集中查看外部链接、资源分类与标签。' }, meta: { title: '资源收藏' } },
++    { path: '/resources', name: 'resources', component: ResourcesView, meta: { title: '资源收藏' } },
+     { path: '/knowledge', name: 'knowledge', component: CollectionView, props: { collection: 'notes', title: '知识库', description: '查看知识卡片内容；富文本编辑和附件管理暂由旧版兼容模块承接。' }, meta: { title: '知识库' } },
+     { path: '/ledger', name: 'ledger', component: LedgerView, meta: { title: '记账' } },
+     { path: '/settings', name: 'settings', component: SettingsView, meta: { title: '设置与数据' } },
+diff --git a/src/domain/resources/resource-utils.d.mts b/src/domain/resources/resource-utils.d.mts
+new file mode 100644
+index 0000000..217cd63
+--- /dev/null
++++ b/src/domain/resources/resource-utils.d.mts
+@@ -0,0 +1,38 @@
++import type { ResourceItem, WorkspaceV5 } from '../workspace/types';
++
++export const DEFAULT_RESOURCE_CATEGORIES: readonly string[];
++export const MAX_RESOURCE_TITLE_LENGTH: number;
++export const MAX_RESOURCE_CATEGORY_LENGTH: number;
++export const MAX_RESOURCE_TAG_LENGTH: number;
++export const MAX_RESOURCE_DESCRIPTION_LENGTH: number;
++
++export interface ResourceInput {
++  title: string;
++  url: string;
++  category?: string;
++  tag?: string;
++  desc?: string;
++}
++
++export interface ResourceFilters {
++  category?: string;
++  tag?: string;
++  query?: string;
++}
++
++export interface ResourceViewModel {
++  rows: ResourceItem[];
++  categories: string[];
++  tags: string[];
++  selectedCategory: string;
++  selectedTag: string;
++  total: number;
++  filteredCount: number;
++  categoryCount: number;
++  tagCount: number;
++}
++
++export function normalizeResourceUrl(value: string): string;
++export function normalizeResourceInput(input: ResourceInput): Required<ResourceInput>;
++export function findDuplicateResource(resources: ResourceItem[], url: string, excludedId?: string | null): ResourceItem | null;
++export function buildResourceViewModel(workspace: Pick<WorkspaceV5, 'resources'>, filters?: ResourceFilters): ResourceViewModel;
+diff --git a/src/domain/resources/resource-utils.mjs b/src/domain/resources/resource-utils.mjs
+new file mode 100644
+index 0000000..ff08918
+--- /dev/null
++++ b/src/domain/resources/resource-utils.mjs
+@@ -0,0 +1,136 @@
++export const DEFAULT_RESOURCE_CATEGORIES = Object.freeze([
++  '官方文档',
++  '工作工具',
++  '资料与教程',
++  '自定义',
++]);
++
++export const MAX_RESOURCE_TITLE_LENGTH = 140;
++export const MAX_RESOURCE_CATEGORY_LENGTH = 80;
++export const MAX_RESOURCE_TAG_LENGTH = 50;
++export const MAX_RESOURCE_DESCRIPTION_LENGTH = 4000;
++
++/**
++ * Normalize a URL once at the domain boundary. Only absolute HTTP(S) URLs are
++ * accepted; credentials are rejected to avoid persisting secrets in links.
++ */
++export function normalizeResourceUrl(value) {
++  if (typeof value !== 'string' || !value.trim()) {
++    throw new Error('请输入资源链接。');
++  }
++  const raw = value.trim();
++  if (raw.length > 4096 || /[\u0000-\u001f\u007f]/.test(raw)) {
++    throw new Error('资源链接过长或包含不可见控制字符。');
++  }
++  let parsed;
++  try {
++    parsed = new URL(raw);
++  } catch {
++    throw new Error('请输入有效的完整链接，例如 https://example.com。');
++  }
++  if (!['http:', 'https:'].includes(parsed.protocol)) {
++    throw new Error('资源链接只允许使用 HTTP 或 HTTPS 协议。');
++  }
++  if (!parsed.hostname || parsed.username || parsed.password) {
++    throw new Error('资源链接必须包含有效域名，且不能在 URL 中嵌入用户名或密码。');
++  }
++  return parsed.href;
++}
++
++export function normalizeResourceInput(input) {
++  if (!input || typeof input !== 'object' || Array.isArray(input)) {
++    throw new Error('资源信息格式无效。');
++  }
++  const title = typeof input.title === 'string' ? input.title.trim() : '';
++  if (!title) throw new Error('请填写资源名称。');
++  if (title.length > MAX_RESOURCE_TITLE_LENGTH) {
++    throw new Error(`资源名称不能超过 ${MAX_RESOURCE_TITLE_LENGTH} 个字符。`);
++  }
++
++  const category = typeof input.category === 'string' ? input.category.trim() : '';
++  if (category.length > MAX_RESOURCE_CATEGORY_LENGTH) {
++    throw new Error(`资源分类不能超过 ${MAX_RESOURCE_CATEGORY_LENGTH} 个字符。`);
++  }
++  const tag = typeof input.tag === 'string' ? input.tag.trim() : '';
++  if (tag.length > MAX_RESOURCE_TAG_LENGTH) {
++    throw new Error(`资源标签不能超过 ${MAX_RESOURCE_TAG_LENGTH} 个字符。`);
++  }
++  const desc = typeof input.desc === 'string' ? input.desc.trim() : '';
++  if (desc.length > MAX_RESOURCE_DESCRIPTION_LENGTH) {
++    throw new Error(`资源说明不能超过 ${MAX_RESOURCE_DESCRIPTION_LENGTH} 个字符。`);
++  }
++
++  return {
++    title,
++    url: normalizeResourceUrl(input.url),
++    category: category || '自定义',
++    tag,
++    desc,
++  };
++}
++
++function safeUrlKey(value) {
++  try {
++    return normalizeResourceUrl(String(value ?? ''));
++  } catch {
++    return '';
++  }
++}
++
++/** Exact URL duplicates are blocked, while distinct fragments remain distinct links. */
++export function findDuplicateResource(resources, url, excludedId = null) {
++  const key = safeUrlKey(url);
++  if (!key) return null;
++  return (Array.isArray(resources) ? resources : []).find((resource) =>
++    resource?.id !== excludedId && safeUrlKey(resource?.url) === key,
++  ) ?? null;
++}
++
++function normalizedCategory(resource) {
++  const value = typeof resource?.category === 'string' ? resource.category.trim() : '';
++  return value || '自定义';
++}
++
++function normalizedTag(resource) {
++  return typeof resource?.tag === 'string' ? resource.tag.trim() : '';
++}
++
++function containsSearchText(resource, query) {
++  if (!query) return true;
++  const haystack = [resource?.title, resource?.url, resource?.category, resource?.tag, resource?.desc]
++    .map((value) => String(value ?? '').toLocaleLowerCase())
++    .join('\n');
++  return haystack.includes(query);
++}
++
++export function buildResourceViewModel(workspace, filters = {}) {
++  const resources = Array.isArray(workspace?.resources) ? workspace.resources : [];
++  const categoriesFromData = resources.map(normalizedCategory).filter(Boolean);
++  const categories = [...new Set([...DEFAULT_RESOURCE_CATEGORIES, ...categoriesFromData])];
++  const tags = [...new Set(resources.map(normalizedTag).filter(Boolean))]
++    .sort((left, right) => left.localeCompare(right, 'zh-CN'));
++
++  const category = typeof filters.category === 'string' ? filters.category.trim() : '全部';
++  const tag = typeof filters.tag === 'string' ? filters.tag.trim() : '';
++  const query = typeof filters.query === 'string' ? filters.query.trim().toLocaleLowerCase() : '';
++  const selectedCategory = category === '全部' || categories.includes(category) ? category : '全部';
++  const selectedTag = tag && tags.includes(tag) ? tag : '';
++
++  const rows = resources.filter((resource) =>
++    (selectedCategory === '全部' || normalizedCategory(resource) === selectedCategory)
++    && (!selectedTag || normalizedTag(resource) === selectedTag)
++    && containsSearchText(resource, query),
++  );
++
++  return {
++    rows,
++    categories,
++    tags,
++    selectedCategory,
++    selectedTag,
++    total: resources.length,
++    filteredCount: rows.length,
++    categoryCount: categoriesFromData.length ? new Set(categoriesFromData).size : 0,
++    tagCount: tags.length,
++  };
++}
+diff --git a/src/stores/workspace.ts b/src/stores/workspace.ts
+index 5997b69..06c70f1 100644
+--- a/src/stores/workspace.ts
++++ b/src/stores/workspace.ts
+@@ -1,9 +1,10 @@
+ import { defineStore } from 'pinia';
+ import { ref, computed } from 'vue';
+-import type { WorkspaceV5, DailyRecord, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
++import type { WorkspaceV5, DailyRecord, ResourceItem, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
+ import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+ import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
+ import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
++import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
+ import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
+ import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
+ 
+@@ -26,6 +27,23 @@ export interface RecordUndoEntry {
+   expiresAt: number;
+ }
+ 
++export interface ResourceInput {
++  title: string;
++  url: string;
++  category?: string;
++  tag?: string;
++  desc?: string;
++}
++
++export interface ResourceUndoEntry {
++  id: string;
++  label: string;
++  resource: ResourceItem;
++  index: number;
++  createdAt: number;
++  expiresAt: number;
++}
++
+ export interface LedgerTransactionInput {
+   type: LedgerType;
+   date: string;
+@@ -37,7 +55,9 @@ export interface LedgerTransactionInput {
+ }
+ 
+ const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
++const RESOURCE_UNDO_KEY = 'zhixing-workspace-next.resource-delete-undo.v1';
+ const RECORD_UNDO_WINDOW_MS = 10_000;
++const RESOURCE_UNDO_WINDOW_MS = 10_000;
+ function createId(prefix: string): string {
+   const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+     ? crypto.randomUUID()
+@@ -54,6 +74,15 @@ function persistUndoQueue(entries: RecordUndoEntry[]): void {
+   }
+ }
+ 
++function persistResourceUndoQueue(entries: ResourceUndoEntry[]): void {
++  try {
++    if (!entries.length) sessionStorage.removeItem(RESOURCE_UNDO_KEY);
++    else sessionStorage.setItem(RESOURCE_UNDO_KEY, JSON.stringify(entries.slice(-40)));
++  } catch {
++    // The undo action remains available in memory if sessionStorage is unavailable.
++  }
++}
++
+ export const useWorkspaceStore = defineStore('workspace', () => {
+   const workspace = ref<WorkspaceV5>(defaultWorkspace());
+   const initialized = ref(false);
+@@ -65,7 +94,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+   const lastUpdatedAt = ref('');
+   const legacyMirrorError = ref('');
+   const recordUndoItems = ref<RecordUndoEntry[]>([]);
++  const resourceUndoItems = ref<ResourceUndoEntry[]>([]);
+   const undoTimers = new Map<string, ReturnType<typeof setTimeout>>();
++  const resourceUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+ 
+   const counts = computed(() => ({
+     records: workspace.value.records.length,
+@@ -134,6 +165,56 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+     restored.forEach(scheduleUndoExpiry);
+   }
+ 
++  function removeResourceUndoEntry(id: string) {
++    const timer = resourceUndoTimers.get(id);
++    if (timer) clearTimeout(timer);
++    resourceUndoTimers.delete(id);
++    resourceUndoItems.value = resourceUndoItems.value.filter((entry) => entry.id !== id);
++    persistResourceUndoQueue(resourceUndoItems.value);
++  }
++
++  function scheduleResourceUndoExpiry(entry: ResourceUndoEntry) {
++    const previous = resourceUndoTimers.get(entry.id);
++    if (previous) clearTimeout(previous);
++    const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
++    resourceUndoTimers.set(entry.id, setTimeout(() => removeResourceUndoEntry(entry.id), delay));
++  }
++
++  function restoreResourceUndoQueue() {
++    let parsed: unknown;
++    try {
++      const raw = sessionStorage.getItem(RESOURCE_UNDO_KEY);
++      if (!raw) return;
++      parsed = JSON.parse(raw);
++    } catch {
++      try { sessionStorage.removeItem(RESOURCE_UNDO_KEY); } catch { /* storage may be disabled */ }
++      return;
++    }
++    if (!Array.isArray(parsed)) return;
++    const now = Date.now();
++    const existingIds = new Set(workspace.value.resources.map((resource) => resource.id));
++    const restored = parsed.filter((entry): entry is ResourceUndoEntry =>
++      Boolean(entry)
++      && typeof entry.id === 'string'
++      && entry.resource && typeof entry.resource.id === 'string'
++      && typeof entry.resource.title === 'string'
++      && typeof entry.resource.url === 'string'
++      && Number.isInteger(entry.index) && entry.index >= 0
++      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
++      && !existingIds.has(entry.resource.id),
++    ).slice(-40);
++    resourceUndoItems.value = restored;
++    persistResourceUndoQueue(restored);
++    restored.forEach(scheduleResourceUndoExpiry);
++  }
++
++  function clearResourceUndoQueue() {
++    resourceUndoItems.value = [];
++    resourceUndoTimers.forEach((timer) => clearTimeout(timer));
++    resourceUndoTimers.clear();
++    persistResourceUndoQueue([]);
++  }
++
+   async function loadSavedRow() {
+     const row = await getWorkspaceRow();
+     if (row) updateFromRow(row);
+@@ -153,6 +234,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       await loadSavedRow();
+       initialized.value = true;
+       restoreRecordUndoQueue();
++      restoreResourceUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message || '工作区初始化失败。';
+     } finally {
+@@ -175,6 +257,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.forEach((timer) => clearTimeout(timer));
+       undoTimers.clear();
+       persistUndoQueue([]);
++      clearResourceUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -195,6 +278,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.forEach((timer) => clearTimeout(timer));
+       undoTimers.clear();
+       persistUndoQueue([]);
++      clearResourceUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -215,6 +299,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+       undoTimers.forEach((timer) => clearTimeout(timer));
+       undoTimers.clear();
+       persistUndoQueue([]);
++      clearResourceUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -335,6 +420,93 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+     return restored;
+   }
+ 
++  async function createResource(input: ResourceInput): Promise<ResourceItem> {
++    const clean = normalizeResourceInput(input);
++    const now = new Date().toISOString();
++    return commitMutation((draft) => {
++      const duplicate = findDuplicateResource(draft.resources, clean.url);
++      if (duplicate) throw new Error('这个链接已经收藏，请打开现有资源编辑，或使用不同的链接。');
++      const resource: ResourceItem = {
++        id: createId('resource'),
++        ...clean,
++        createdAt: now,
++        custom: true,
++      };
++      draft.resources.push(resource);
++      return resource;
++    });
++  }
++
++  async function updateResource(
++    id: string,
++    input: ResourceInput,
++    expectedResource?: ResourceItem,
++  ): Promise<ResourceItem> {
++    const clean = normalizeResourceInput(input);
++    const now = new Date().toISOString();
++    return commitMutation((draft) => {
++      const index = draft.resources.findIndex((entry) => entry.id === id);
++      if (index < 0) throw new Error('这条资源已不存在，请刷新列表后重试。');
++      const current = draft.resources[index];
++      if (expectedResource && JSON.stringify(current) !== JSON.stringify(expectedResource)) {
++        throw new Error('这条资源已在其他页面或标签页中发生变化。为避免覆盖，请重新打开最新资源再编辑。');
++      }
++      const duplicate = findDuplicateResource(draft.resources, clean.url, id);
++      if (duplicate) throw new Error('另一条收藏已使用这个链接，请合并或更换链接。');
++      const updated: ResourceItem = {
++        ...current,
++        ...clean,
++        id: current.id,
++        ...(current.createdAt ? { createdAt: current.createdAt } : { createdAt: now }),
++        updatedAt: now,
++      };
++      draft.resources[index] = updated;
++      return updated;
++    });
++  }
++
++  async function deleteResource(id: string): Promise<ResourceUndoEntry> {
++    const removed = await commitMutation((draft) => {
++      const index = draft.resources.findIndex((entry) => entry.id === id);
++      if (index < 0) throw new Error('这条资源已不存在。');
++      const [resource] = draft.resources.splice(index, 1);
++      return { resource, index };
++    });
++    const now = Date.now();
++    const entry: ResourceUndoEntry = {
++      id: createId('undo-resource'),
++      label: removed.resource.title || '未命名资源',
++      resource: removed.resource,
++      index: removed.index,
++      createdAt: now,
++      expiresAt: now + RESOURCE_UNDO_WINDOW_MS,
++    };
++    resourceUndoItems.value = [...resourceUndoItems.value, entry].slice(-40);
++    persistResourceUndoQueue(resourceUndoItems.value);
++    scheduleResourceUndoExpiry(entry);
++    return entry;
++  }
++
++  async function undoDeleteResource(id: string): Promise<boolean> {
++    const entry = resourceUndoItems.value.find((item) => item.id === id);
++    if (!entry || entry.expiresAt <= Date.now()) {
++      if (entry) removeResourceUndoEntry(id);
++      return false;
++    }
++    const restored = await commitMutation((draft) => {
++      if (draft.resources.some((resource) => resource.id === entry.resource.id)) return false;
++      const duplicate = findDuplicateResource(draft.resources, entry.resource.url);
++      if (duplicate) {
++        throw new Error('这条资源的链接已被重新收藏，撤销后会产生重复记录。请先检查现有收藏。');
++      }
++      const index = Math.min(entry.index, draft.resources.length);
++      draft.resources.splice(index, 0, entry.resource);
++      return true;
++    });
++    removeResourceUndoEntry(id);
++    return restored;
++  }
++
+   async function createLedgerTransaction(input: LedgerTransactionInput): Promise<LedgerTransaction> {
+     const clean = normalizeLedgerTransactionInput(input);
+     const now = new Date().toISOString();
+@@ -535,9 +707,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+ 
+   return {
+     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
+-    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems,
++    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems,
+     init, refreshFromLegacy, importJson, applyRemote,
+     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
++    createResource, updateResource, deleteResource, undoDeleteResource,
+     createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
+     saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
+     saveLedgerCategory, deleteLedgerCategory,
+diff --git a/src/styles/main.css b/src/styles/main.css
+index ebf9c7c..e0a1a38 100644
+--- a/src/styles/main.css
++++ b/src/styles/main.css
+@@ -2,3 +2,64 @@
+ 
+ .welcome-panel{position:relative;overflow:hidden;min-height:220px;background:linear-gradient(112deg,#1c4f3b,#2e7857);border-radius:18px;padding:29px 32px;color:#fff;display:flex;align-items:center;justify-content:space-between}.welcome-panel>div:first-child{max-width:610px;position:relative;z-index:1}.welcome-panel .overline{color:#a9cbb8}.welcome-panel h2{font-size:26px;margin:8px 0 10px;letter-spacing:-.04em}.welcome-panel p{font-size:12px;line-height:1.8;color:#d0e3d7;max-width:560px;margin:0 0 18px}.button-light{display:inline-flex;background:#fff;color:#22583f}.button-light:hover{text-decoration:none;background:#eaf4ee}.welcome-orbit{position:absolute;right:7%;top:50%;transform:translateY(-50%);width:180px;height:180px;border:1px solid rgba(255,255,255,.18);border-radius:50%;display:grid;place-items:center}.welcome-orbit:before,.welcome-orbit:after{content:"";position:absolute;border:1px solid rgba(255,255,255,.15);border-radius:50%;inset:18px}.welcome-orbit:after{inset:40px}.welcome-orbit span{font-size:56px;color:rgba(255,255,255,.9);font-weight:600}.welcome-orbit i,.welcome-orbit b{position:absolute;width:9px;height:9px;border-radius:50%;background:#b4d9c1;top:24px;right:34px}.welcome-orbit b{width:6px;height:6px;top:auto;right:auto;bottom:35px;left:26px;background:#e7c68f}.section-heading{display:flex;justify-content:space-between;align-items:end;margin:2px 0 13px}.section-heading h3{font-size:16px;margin:3px 0 0}.section-heading .overline{font-size:9px;color:#9aa49e;letter-spacing:.15em}.metric-card{position:relative;display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px;color:var(--ink);min-height:130px;box-shadow:var(--shadow)}.metric-card:hover{text-decoration:none;border-color:#c8d9ce;transform:translateY(-1px)}.metric-icon{display:block;color:#4b8064;font-size:16px}.metric-count{display:block;font-size:25px;margin:12px 0 5px;font-variant-numeric:tabular-nums}.metric-card>b{display:block;font-size:12px}.metric-card>small{display:block;color:var(--muted);font-size:10px;margin-top:5px}.content-panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;box-shadow:var(--shadow)}.record-list,.collection-list{display:grid}.record-row,.ledger-row{display:flex;align-items:center;gap:15px;padding:14px 0;border-bottom:1px solid #edf0ed}.record-row:last-child,.ledger-row:last-child{border-bottom:0}.record-date{width:66px;flex:none}.record-date b,.record-date small{display:block}.record-date b{font-size:12px}.record-date small{font-size:10px;color:var(--muted);margin-top:4px}.record-main{min-width:0;flex:1}.record-main strong,.ledger-row strong{font-size:12px}.record-main p,.ledger-row p{font-size:11px;color:var(--muted);margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.record-minutes{color:#78867d;font-size:10px;white-space:nowrap}.migration-strip{display:flex;align-items:center;justify-content:space-between;gap:15px;border:1px solid #dfe9e1;background:#f0f6f1;border-radius:14px;padding:16px 18px}.migration-strip b{font-size:12px}.migration-strip p{font-size:10px;color:#75847b;margin:5px 0 0}.button-outline{border:1px solid #d5e2d8;color:#356b4d;background:#fff}.page-intro{display:flex;align-items:center;justify-content:space-between;gap:18px;background:#fff;border:1px solid var(--line);border-radius:15px;padding:22px}.page-intro h2{font-size:20px;margin:4px 0}.page-intro p{font-size:11px;color:var(--muted);margin:5px 0 0}.page-intro .overline{font-size:9px;color:#9aa49e;letter-spacing:.15em}.notice-panel.warning-panel{display:flex;align-items:center;justify-content:space-between;gap:15px;background:#fff8eb;border-color:#f0e1c4;color:#7b633b}.warning-panel p{margin:4px 0 0;font-size:11px}.text-link{font-size:11px;font-weight:600;color:#367553;white-space:nowrap}.content-panel .section-heading{margin-bottom:8px}.collection-item{padding:16px 2px;border-bottom:1px solid #edf0ed}.collection-item:last-child{border-bottom:0}.collection-item h3{font-size:13px;margin:8px 0 5px}.collection-item p{font-size:11px;color:#75827a;margin:0;line-height:1.6}.item-meta{display:flex;gap:9px;color:#89958d;font-size:10px}.note-preview{font-size:11px;color:#617067;max-height:120px;overflow:hidden;line-height:1.6}.ledger-row{justify-content:space-between}.ledger-row>div{min-width:0}.ledger-row> b{font-size:12px;white-space:nowrap}.money-in{color:#34845b}.money-out{color:#b36a56}.ledger-metrics .metric-card{min-width:0}.metric-label{font-size:10px;color:var(--muted);display:block}.ledger-metrics .money-in,.ledger-metrics .money-out{font-size:19px;display:block;white-space:nowrap;margin:10px 0 4px}.ledger-metrics small{font-size:10px;color:var(--muted)}.helper-text{font-size:10px;color:#89958d;line-height:1.7}.list-toolbar{display:flex;justify-content:space-between;align-items:center;padding-bottom:13px;border-bottom:1px solid #edf0ed}.list-toolbar b,.list-toolbar small{display:block}.list-toolbar b{font-size:12px}.list-toolbar small{font-size:10px;color:var(--muted);margin-top:4px}.empty-state{display:flex;flex-direction:column;align-items:center;gap:6px;padding:32px 12px;color:#829088}.empty-state>span{font-size:20px;color:#6e9a7b}.empty-state>b{font-size:12px;color:#58665d}.empty-state p{font-size:10px;margin:0}.empty-state .text-link{margin-top:6px}
+ @media(max-width:900px){.sidebar{width:218px;padding-inline:13px}.main-shell{margin-left:218px;padding-inline:24px}.metric-grid,.stat-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.welcome-panel{min-height:190px;padding:22px}.welcome-panel h2{font-size:21px}.welcome-orbit{right:-58px;opacity:.35}.page-intro{align-items:flex-start;flex-direction:column}.notice-panel.warning-panel{align-items:flex-start;flex-direction:column}.migration-strip{align-items:flex-start;flex-direction:column}.record-row{gap:8px}.record-date{width:53px}.record-minutes{font-size:9px}.content-panel{padding:15px}.welcome-panel .button{font-size:10px}.sidebar{position:sticky;inset:auto;width:auto;height:auto;padding:11px 13px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0 2px 10px}.brand-mark{width:34px;height:34px;border-radius:11px;font-size:18px}.brand strong{font-size:14px}.brand small{font-size:8px}.nav-groups{display:flex;gap:10px;overflow:auto}.nav-group{display:flex;align-items:center;gap:2px;white-space:nowrap}.nav-label{display:none}.nav-item{font-size:11px;padding:8px 9px;gap:6px}.nav-icon{font-size:13px;width:auto}.sidebar-foot{display:none}.main-shell{margin:0;padding:0 14px 20px}.topbar{height:83px;margin-bottom:17px}.topbar h1{font-size:20px}.topbar-status{font-size:9px;padding:7px 9px}.panel{padding:17px;border-radius:13px}.panel h2{font-size:17px}.metric-grid{gap:8px}.metric-grid>div{padding:12px}.metric-grid strong{font-size:22px}.form-grid,.sync-state{grid-template-columns:1fr}.button-row{gap:7px}.button{font-size:11px;padding:9px 11px}.app-footer{font-size:9px;gap:8px}.list-row{padding:13px}.stat-card{padding:14px}.stat-card strong{font-size:23px}}
++
++/* Phase 4: resource library management */
++.resources-page{gap:16px}
++.resources-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
++.resources-summary article{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:0}
++.resources-summary span,.resources-summary small{display:block;color:var(--muted);font-size:10px}
++.resources-summary strong{display:block;font-size:25px;font-weight:650;font-variant-numeric:tabular-nums;margin:6px 0 3px}
++.resources-browser{padding:20px}
++.resources-browser-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px}
++.resources-browser-head>div b,.resources-browser-head>div small{display:block}
++.resources-browser-head>div b{font-size:13px}
++.resources-browser-head>div small{font-size:10px;color:var(--muted);margin-top:4px}
++.resources-search{display:flex;align-items:center;gap:8px;width:min(360px,55%);padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcfb;color:#87938c}
++.resources-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:11px}
++.resources-filter-block{display:flex;align-items:flex-start;gap:12px;padding:11px 0;border-top:1px solid #edf0ed}
++.resources-filter-label{width:40px;flex:none;padding-top:7px;font-size:10px;color:var(--muted);font-weight:650}
++.resources-chip-list{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
++.resources-result-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0 4px;color:var(--muted);font-size:10px}
++.resources-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-top:10px}
++.resource-tile{min-width:0;display:flex;flex-direction:column;border:1px solid #e8eee9;border-radius:14px;background:linear-gradient(160deg,#fff,#fcfdfb);overflow:hidden;transition:border-color .18s,transform .18s,box-shadow .18s}
++.resource-tile:hover{border-color:#cadbce;transform:translateY(-2px);box-shadow:0 10px 24px rgba(30,53,41,.055)}
++.resource-tile-main{display:flex;flex:1;flex-direction:column;align-items:stretch;gap:9px;padding:16px 16px 12px;border:0;background:transparent;text-align:left;cursor:pointer;color:inherit;min-width:0}
++.resource-tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
++.resource-tile-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#edf5ef;color:#3d7856;font-size:17px}
++.resource-category{display:inline-flex;max-width:100%;align-items:center;border-radius:999px;background:#f0f5f1;padding:5px 9px;color:#54725e;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
++.resource-tile-main>strong{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
++.resource-tile-description{display:-webkit-box;min-height:34px;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;color:#748078;font-size:10px;line-height:1.7;overflow-wrap:anywhere}
++.resource-tile-url{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aa49e;font-size:9px}
++.resource-tile-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 14px;padding:10px 0 12px;border-top:1px solid #edf0ed}
++.resource-tile-footer>div{display:flex;align-items:center;gap:6px;flex:none}
++.resource-tag{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;padding:5px 8px;background:#fbf5e9;color:#967c4e;font-size:9px}
++.resource-tag-empty{background:#f3f5f3;color:#98a29b}
++.resource-icon-button{display:inline-flex;align-items:center;justify-content:center;border:1px solid #e6ece7;border-radius:7px;background:#fff;padding:5px 8px;color:#6b7c71;font-size:9px;white-space:nowrap;cursor:pointer}
++.resource-icon-button:hover{border-color:#cdddcf;background:#f6faf6;text-decoration:none;color:#35694b}
++.resources-empty{min-height:210px}
++.resources-dialog-backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;overflow:auto;padding:20px;background:rgba(22,35,28,.42);backdrop-filter:blur(3px)}
++.resources-dialog{width:min(680px,100%);max-height:min(88vh,900px);overflow:auto;border:1px solid #e5ebe6;border-radius:18px;background:#fff;padding:23px;box-shadow:0 24px 80px rgba(12,29,18,.2)}
++.resources-dialog-head{display:flex;justify-content:space-between;gap:16px;padding-bottom:17px;border-bottom:1px solid #edf0ed;margin-bottom:18px}
++.resources-dialog-head .overline{font-size:9px;color:#94a198;letter-spacing:.15em}
++.resources-dialog-head h2{margin:5px 0;font-size:19px}
++.resources-dialog-head p{margin:0;color:var(--muted);font-size:11px;line-height:1.6}
++.resources-dialog-close,.resources-notice-close{width:30px;height:30px;flex:none;border:0;border-radius:9px;background:#f3f6f3;color:#6a796f;font-size:20px;line-height:1;cursor:pointer}
++.resources-dialog-close:disabled{opacity:.5;cursor:not-allowed}
++.resources-form{display:grid;gap:14px}
++.resources-form .field{display:grid;gap:7px;min-width:0}
++.resources-form .field label{font-size:11px;color:#52615a;font-weight:650}
++.resources-form input,.resources-form textarea{width:100%;min-width:0;border:1px solid #dfe7e1;border-radius:9px;background:#fff;padding:10px 12px;color:var(--ink);outline:none;font:inherit;font-size:12px}
++.resources-form textarea{resize:vertical;line-height:1.7}
++.resources-form input:focus,.resources-form textarea:focus{border-color:#66a17e;box-shadow:0 0 0 3px #e7f2ea}
++.resources-form .field small{font-size:9px;color:#89958d;line-height:1.5}
++.resources-form .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
++.resources-detail-meta{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 18px;color:var(--muted);font-size:10px}
++.resources-detail-section{margin:16px 0}
++.resources-detail-section h3{margin:0 0 8px;color:#657768;font-size:12px}
++.resources-detail-section p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #e6ede3;border-radius:12px;background:#fafcf8;padding:14px;color:#546557;font-size:12px;line-height:1.9;min-height:70px}
++.resources-detail-url{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere;word-break:break-word;border:1px solid #e4ebe0;border-radius:10px;background:#f9fbf7;padding:12px 13px;color:#54795b;font-size:11px}
++.resources-dialog-actions{display:flex;align-items:center;gap:8px;padding-top:16px;margin-top:18px;border-top:1px solid #edf0ed}
++.resources-dialog-actions>span{flex:1}
++.resources-notice-close{margin-left:auto;width:22px;height:22px;font-size:16px;background:transparent}
++@media(max-width:1080px){.resources-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
++@media(max-width:700px){.resources-summary{gap:8px}.resources-summary article{padding:12px}.resources-summary strong{font-size:22px}.resources-browser{padding:14px}.resources-browser-head{align-items:flex-start;flex-direction:column}.resources-search{width:100%}.resources-filter-block{display:block}.resources-filter-label{display:block;width:auto;padding:0 0 8px}.resources-grid{grid-template-columns:1fr}.resources-form .field-row{grid-template-columns:1fr}.resources-dialog-backdrop{padding:10px}.resources-dialog{max-height:92vh;padding:17px}.resources-dialog-actions{flex-wrap:wrap}}
+diff --git a/src/views/ResourcesView.vue b/src/views/ResourcesView.vue
+new file mode 100644
+index 0000000..79b4384
+--- /dev/null
++++ b/src/views/ResourcesView.vue
+@@ -0,0 +1,329 @@
++<script setup lang="ts">
++import { computed, reactive, ref } from 'vue';
++import type { ResourceItem } from '../domain/workspace/types';
++import {
++  buildResourceViewModel,
++  DEFAULT_RESOURCE_CATEGORIES,
++  normalizeResourceInput,
++} from '../domain/resources/resource-utils.mjs';
++import { useWorkspaceStore } from '../stores/workspace';
++
++const store = useWorkspaceStore();
++const filters = reactive({ category: '全部', tag: '', query: '' });
++const dialogMode = ref<'closed' | 'view' | 'create' | 'edit'>('closed');
++const selectedId = ref<string | null>(null);
++const expectedResource = ref<ResourceItem | null>(null);
++const busy = ref(false);
++const pageError = ref('');
++const notice = ref('');
++const draft = reactive({ title: '', url: '', category: '自定义', tag: '', desc: '' });
++
++const viewModel = computed(() => buildResourceViewModel(store.workspace, filters));
++const selectedResource = computed(() => store.workspace.resources.find((item) => item.id === selectedId.value) ?? null);
++const selectedExternalUrl = computed(() => selectedResource.value ? safeExternalUrl(selectedResource.value.url) : '');
++const latestUndo = computed(() => store.resourceUndoItems.at(-1) ?? null);
++const isFormOpen = computed(() => dialogMode.value === 'create' || dialogMode.value === 'edit');
++
++function safeExternalUrl(value: string): string {
++  try {
++    const parsed = new URL(value);
++    return ['http:', 'https:'].includes(parsed.protocol)
++      && !parsed.username
++      && !parsed.password
++      ? parsed.href
++      : '';
++  } catch {
++    return '';
++  }
++}
++
++function formatDate(value?: string): string {
++  if (!value) return '';
++  const date = new Date(value);
++  if (!Number.isFinite(date.getTime())) return '';
++  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }).format(date);
++}
++
++function resetDraft() {
++  Object.assign(draft, { title: '', url: '', category: '自定义', tag: '', desc: '' });
++}
++
++function closeDialog() {
++  if (busy.value) return;
++  dialogMode.value = 'closed';
++  selectedId.value = null;
++  expectedResource.value = null;
++  pageError.value = '';
++}
++
++function openCreate() {
++  pageError.value = '';
++  resetDraft();
++  selectedId.value = null;
++  expectedResource.value = null;
++  dialogMode.value = 'create';
++}
++
++function openDetails(resource: ResourceItem) {
++  pageError.value = '';
++  selectedId.value = resource.id;
++  expectedResource.value = null;
++  dialogMode.value = 'view';
++}
++
++function openEdit(resource: ResourceItem) {
++  pageError.value = '';
++  selectedId.value = resource.id;
++  expectedResource.value = JSON.parse(JSON.stringify(resource)) as ResourceItem;
++  Object.assign(draft, {
++    title: resource.title,
++    url: resource.url,
++    category: resource.category || '自定义',
++    tag: resource.tag || '',
++    desc: resource.desc || '',
++  });
++  dialogMode.value = 'edit';
++}
++
++async function saveResource() {
++  if (busy.value) return;
++  pageError.value = '';
++  let clean: ReturnType<typeof normalizeResourceInput>;
++  try {
++    clean = normalizeResourceInput(draft);
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '资源信息无效。';
++    return;
++  }
++
++  busy.value = true;
++  try {
++    if (dialogMode.value === 'edit' && selectedId.value) {
++      await store.updateResource(selectedId.value, clean, expectedResource.value ?? undefined);
++      notice.value = `资源「${clean.title}」已更新。`;
++      dialogMode.value = 'view';
++      expectedResource.value = null;
++    } else {
++      const created = await store.createResource(clean);
++      notice.value = `资源「${created.title}」已收藏。`;
++      filters.category = '全部';
++      filters.tag = '';
++      filters.query = '';
++      dialogMode.value = 'closed';
++      selectedId.value = null;
++    }
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '保存资源失败，请重试。';
++  } finally {
++    busy.value = false;
++  }
++}
++
++async function deleteSelectedResource() {
++  const resource = selectedResource.value;
++  if (!resource || busy.value) return;
++  const confirmed = window.confirm(`确定删除资源「${resource.title}」吗？删除后可在 10 秒内撤销。`);
++  if (!confirmed) return;
++  busy.value = true;
++  pageError.value = '';
++  try {
++    const undo = await store.deleteResource(resource.id);
++    dialogMode.value = 'closed';
++    selectedId.value = null;
++    expectedResource.value = null;
++    if (filters.tag && !store.workspace.resources.some((item) => String(item.tag || '').trim() === filters.tag)) {
++      filters.tag = '';
++    }
++    if (filters.category !== '全部' && !store.workspace.resources.some((item) => (item.category || '自定义').trim() === filters.category)) {
++      filters.category = '全部';
++    }
++    notice.value = `已删除「${undo.label}」，可在 10 秒内撤销。`;
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '删除资源失败，请重试。';
++  } finally {
++    busy.value = false;
++  }
++}
++
++async function undoLastDelete() {
++  const entry = latestUndo.value;
++  if (!entry || busy.value) return;
++  busy.value = true;
++  pageError.value = '';
++  try {
++    const restored = await store.undoDeleteResource(entry.id);
++    if (restored) {
++      filters.category = '全部';
++      filters.tag = '';
++      filters.query = '';
++      notice.value = `已恢复资源「${entry.label}」。`;
++    } else {
++      notice.value = '撤销时间已过，资源未恢复。';
++    }
++  } catch (error) {
++    pageError.value = error instanceof Error ? error.message : '撤销删除失败，请重试。';
++  } finally {
++    busy.value = false;
++  }
++}
++
++function resetFilters() {
++  filters.category = '全部';
++  filters.tag = '';
++  filters.query = '';
++}
++</script>
++
++<template>
++  <div class="page-stack resources-page">
++    <section class="page-intro">
++      <div>
++        <span class="overline">RESOURCE LIBRARY</span>
++        <h2>资源收藏</h2>
++        <p>集中收藏文档、工具、文章与常用链接，让有价值的资料随时可查。</p>
++      </div>
++      <button class="button button-primary" type="button" @click="openCreate">＋ 添加资源</button>
++    </section>
++
++    <div v-if="store.legacyUpdateAvailable" class="notice-panel warning-panel">
++      <div><b>检测到旧版数据有更新</b><p>为避免新旧版本互相覆盖，当前已暂停编辑。请先前往设置检查或导入旧版快照。</p></div>
++    </div>
++    <div v-if="pageError" class="error-panel" role="alert">{{ pageError }}</div>
++    <div v-if="notice" class="notice-panel" role="status">
++      <span>{{ notice }}</span>
++      <button v-if="latestUndo && notice.includes('删除')" class="text-link" type="button" :disabled="busy || store.legacyUpdateAvailable" @click="undoLastDelete">撤销删除</button>
++      <button class="resources-notice-close" type="button" aria-label="关闭提示" @click="notice = ''">×</button>
++    </div>
++
++    <section class="resources-summary" aria-label="资源库统计">
++      <article><span>收藏资源</span><strong>{{ viewModel.total }}</strong><small>当前工作区总数</small></article>
++      <article><span>使用分类</span><strong>{{ viewModel.categoryCount }}</strong><small>包含自定义分类</small></article>
++      <article><span>标签数量</span><strong>{{ viewModel.tagCount }}</strong><small>按现有资源自动整理</small></article>
++    </section>
++
++    <section class="content-panel resources-browser">
++      <div class="resources-browser-head">
++        <div><b>资源清单</b><small>显示 {{ viewModel.filteredCount }} / {{ viewModel.total }} 条</small></div>
++        <label class="resources-search">
++          <span aria-hidden="true">⌕</span>
++          <input v-model="filters.query" type="search" maxlength="120" placeholder="搜索名称、链接、说明或标签" aria-label="搜索资源" />
++        </label>
++      </div>
++
++      <div class="resources-filter-block">
++        <span class="resources-filter-label">分类</span>
++        <div class="resources-chip-list" role="group" aria-label="按分类筛选">
++          <button v-for="category in viewModel.categories" :key="category" type="button" class="filter-chip" :class="{ active: viewModel.selectedCategory === category }" :aria-pressed="viewModel.selectedCategory === category" @click="filters.category = category">{{ category }}</button>
++          <button type="button" class="filter-chip" :class="{ active: viewModel.selectedCategory === '全部' }" :aria-pressed="viewModel.selectedCategory === '全部'" @click="filters.category = '全部'">全部</button>
++        </div>
++      </div>
++      <div v-if="viewModel.tags.length" class="resources-filter-block">
++        <span class="resources-filter-label">标签</span>
++        <div class="resources-chip-list" role="group" aria-label="按标签筛选">
++          <button type="button" class="filter-chip" :class="{ active: !viewModel.selectedTag }" :aria-pressed="!viewModel.selectedTag" @click="filters.tag = ''">全部标签</button>
++          <button v-for="tag in viewModel.tags" :key="tag" type="button" class="filter-chip" :class="{ active: viewModel.selectedTag === tag }" :aria-pressed="viewModel.selectedTag === tag" @click="filters.tag = tag">{{ tag }}</button>
++        </div>
++      </div>
++      <div class="resources-result-row">
++        <span>{{ filters.query ? `搜索“${filters.query}”` : '资源浏览' }} · {{ viewModel.filteredCount }} 条结果</span>
++        <button v-if="filters.category !== '全部' || filters.tag || filters.query" type="button" class="text-link" @click="resetFilters">清除筛选</button>
++      </div>
++
++      <div v-if="viewModel.rows.length" class="resources-grid">
++        <article v-for="resource in viewModel.rows" :key="resource.id" class="resource-tile">
++          <button class="resource-tile-main" type="button" @click="openDetails(resource)">
++            <span class="resource-tile-top"><span class="resource-tile-icon" aria-hidden="true">{{ resource.category === '工作工具' ? '⌘' : resource.category === '资料与教程' ? '▤' : '↗' }}</span><span class="resource-category">{{ resource.category || '自定义' }}</span></span>
++            <strong>{{ resource.title }}</strong>
++            <span class="resource-tile-description">{{ resource.desc || resource.url }}</span>
++            <span class="resource-tile-url">{{ resource.url }}</span>
++          </button>
++          <div class="resource-tile-footer">
++            <span class="resource-tag" :class="{ 'resource-tag-empty': !resource.tag }">{{ resource.tag || '未添加标签' }}</span>
++            <div>
++              <button type="button" class="resource-icon-button" :aria-label="`编辑资源：${resource.title}`" @click="openEdit(resource)">编辑</button>
++              <a v-if="safeExternalUrl(resource.url)" class="resource-icon-button" :href="safeExternalUrl(resource.url)" target="_blank" rel="noopener noreferrer" :aria-label="`新窗口打开：${resource.title}`" @click.stop>打开 ↗</a>
++            </div>
++          </div>
++        </article>
++      </div>
++      <div v-else class="empty-state resources-empty">
++        <span>✦</span>
++        <b>{{ viewModel.total ? '没有找到匹配的资源' : '资源库还是空的' }}</b>
++        <p>{{ viewModel.total ? '试试更换分类、标签或搜索关键词。' : '添加一条常用文档、工具或参考资料，建立你的个人资源库。' }}</p>
++        <button v-if="viewModel.total" type="button" class="text-link" @click="resetFilters">清除筛选</button>
++        <button v-else type="button" class="button button-primary" @click="openCreate">＋ 添加第一条资源</button>
++      </div>
++    </section>
++  </div>
++
++  <div v-if="dialogMode !== 'closed'" class="resources-dialog-backdrop" @click.self="closeDialog" @keydown.esc.stop="closeDialog">
++    <section class="resources-dialog" role="dialog" aria-modal="true" :aria-label="dialogMode === 'view' ? '资源详情' : dialogMode === 'edit' ? '编辑资源' : '添加资源'">
++      <header class="resources-dialog-head">
++        <div>
++          <span class="overline">RESOURCE LIBRARY</span>
++          <h2>{{ dialogMode === 'view' ? '资源详情' : dialogMode === 'edit' ? '编辑资源' : '添加资源' }}</h2>
++          <p>{{ dialogMode === 'view' ? '查看收藏信息、使用说明和原始链接。' : '填写名称和有效链接，之后可通过分类与标签快速检索。' }}</p>
++        </div>
++        <button type="button" class="resources-dialog-close" aria-label="关闭" :disabled="busy" @click="closeDialog">×</button>
++      </header>
++
++      <template v-if="dialogMode === 'view' && selectedResource">
++        <div class="resources-detail-meta">
++          <span class="resource-category">{{ selectedResource.category || '自定义' }}</span>
++          <span class="resource-tag">{{ selectedResource.tag || '未添加标签' }}</span>
++          <span v-if="selectedResource.createdAt">收藏于 {{ formatDate(selectedResource.createdAt) }}</span>
++        </div>
++        <section class="resources-detail-section">
++          <h3>{{ selectedResource.title }}</h3>
++          <p>{{ selectedResource.desc || '尚未添加说明。可以编辑资源，补充适用场景或注意事项。' }}</p>
++        </section>
++        <section class="resources-detail-section">
++          <h3>资源链接</h3>
++          <a v-if="selectedExternalUrl" class="resources-detail-url" :href="selectedExternalUrl" target="_blank" rel="noopener noreferrer">{{ selectedResource.url }} <span>↗</span></a>
++          <p v-else>当前资源没有有效的 HTTP/HTTPS 链接，请编辑资源并补充有效地址。</p>
++        </section>
++        <footer class="resources-dialog-actions">
++          <button type="button" class="button button-danger-ghost" :disabled="busy || store.legacyUpdateAvailable" @click="deleteSelectedResource">删除资源</button>
++          <span></span>
++          <button type="button" class="button button-secondary" @click="closeDialog">关闭</button>
++          <button type="button" class="button button-primary" :disabled="busy || store.legacyUpdateAvailable" @click="openEdit(selectedResource)">编辑资源</button>
++        </footer>
++      </template>
++
++      <form v-else-if="isFormOpen" class="resources-form" @submit.prevent="saveResource">
++        <div class="field">
++          <label for="resource-title">资源名称 *</label>
++          <input id="resource-title" v-model="draft.title" autofocus required maxlength="140" autocomplete="off" placeholder="例如：项目规范与接口文档" />
++        </div>
++        <div class="field">
++          <label for="resource-url">链接 URL *</label>
++          <input id="resource-url" v-model="draft.url" required type="url" maxlength="4096" autocomplete="url" placeholder="https://example.com" />
++          <small>仅支持完整的 HTTP 或 HTTPS 地址；同一链接不能重复收藏。</small>
++        </div>
++        <div class="field-row">
++          <div class="field">
++            <label for="resource-category">分类</label>
++            <input id="resource-category" v-model="draft.category" list="resource-category-options" maxlength="80" autocomplete="off" placeholder="选择或输入分类" />
++            <datalist id="resource-category-options">
++              <option v-for="category in [...new Set([...DEFAULT_RESOURCE_CATEGORIES, ...viewModel.categories]) ]" :key="category" :value="category" />
++            </datalist>
++          </div>
++          <div class="field">
++            <label for="resource-tag">标签</label>
++            <input id="resource-tag" v-model="draft.tag" maxlength="50" autocomplete="off" placeholder="例如：项目 / 设计" />
++          </div>
++        </div>
++        <div class="field">
++          <label for="resource-description">资源说明</label>
++          <textarea id="resource-description" v-model="draft.desc" maxlength="4000" rows="5" placeholder="这份资源适用于什么场景？有哪些重点章节或注意事项？" />
++        </div>
++        <p v-if="pageError" class="error-panel" role="alert">{{ pageError }}</p>
++        <footer class="resources-dialog-actions">
++          <button type="button" class="button button-secondary" :disabled="busy" @click="dialogMode === 'edit' && selectedResource ? openDetails(selectedResource) : closeDialog()">取消</button>
++          <span></span>
++          <button type="submit" class="button button-primary" :disabled="busy || store.legacyUpdateAvailable">{{ busy ? '正在保存…' : dialogMode === 'edit' ? '保存修改' : '保存资源' }}</button>
++        </footer>
++      </form>
++    </section>
++  </div>
++</template>
+diff --git a/tests/resources-domain.test.mjs b/tests/resources-domain.test.mjs
+new file mode 100644
+index 0000000..8784d12
+--- /dev/null
++++ b/tests/resources-domain.test.mjs
+@@ -0,0 +1,101 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {
++  DEFAULT_RESOURCE_CATEGORIES,
++  buildResourceViewModel,
++  findDuplicateResource,
++  normalizeResourceInput,
++  normalizeResourceUrl,
++} from '../src/domain/resources/resource-utils.mjs';
++
++const sample = (overrides = {}) => ({
++  id: 'resource-1',
++  title: 'Supabase 文档',
++  url: 'https://supabase.com/docs',
++  category: '官方文档',
++  tag: '开发',
++  desc: '数据库、认证与存储参考。',
++  createdAt: '2026-12-01T09:30:00.000Z',
++  ...overrides,
++});
++
++test('resource input trims text and normalizes a valid HTTP(S) URL', () => {
++  const result = normalizeResourceInput({
++    title: '  项目文档  ',
++    url: ' HTTPS://Example.COM:443/docs ',
++    category: ' 工作工具 ',
++    tag: ' 开发 ',
++    desc: '  使用说明  ',
++  });
++  assert.deepEqual(result, {
++    title: '项目文档',
++    url: 'https://example.com/docs',
++    category: '工作工具',
++    tag: '开发',
++    desc: '使用说明',
++  });
++});
++
++test('resource name is required and length-limited', () => {
++  assert.throws(() => normalizeResourceInput({ title: '  ', url: 'https://example.com' }), /资源名称/);
++  assert.throws(() => normalizeResourceInput({ title: 'x'.repeat(141), url: 'https://example.com' }), /不能超过/);
++});
++
++test('resource URL must be absolute HTTP or HTTPS and must not contain credentials', () => {
++  for (const url of ['', 'example.com', 'javascript:alert(1)', 'data:text/plain,x', 'ftp://example.com', 'https://user:pass@example.com']) {
++    assert.throws(() => normalizeResourceUrl(url));
++  }
++  assert.equal(normalizeResourceUrl('http://example.com'), 'http://example.com/');
++});
++
++test('resource category, tag and description have explicit length limits', () => {
++  assert.throws(() => normalizeResourceInput({ title: 'x', url: 'https://example.com', category: 'c'.repeat(81) }), /分类/);
++  assert.throws(() => normalizeResourceInput({ title: 'x', url: 'https://example.com', tag: 't'.repeat(51) }), /标签/);
++  assert.throws(() => normalizeResourceInput({ title: 'x', url: 'https://example.com', desc: 'd'.repeat(4001) }), /说明/);
++});
++
++test('duplicate comparison canonicalizes scheme and host but preserves case-sensitive paths', () => {
++  const resources = [sample()];
++  assert.equal(findDuplicateResource(resources, 'HTTPS://SUPABASE.COM:443/docs')?.id, 'resource-1');
++  assert.equal(findDuplicateResource(resources, 'https://supabase.com/DOCS'), null);
++  assert.equal(findDuplicateResource(resources, 'https://supabase.com/docs', 'resource-1'), null);
++});
++
++test('resource categories and tags are derived from live records and keep legacy categories', () => {
++  const model = buildResourceViewModel({ resources: [
++    sample(),
++    sample({ id: 'resource-2', title: '旧工具', category: '工具与调试', tag: '效率' }),
++  ] });
++  assert.deepEqual(model.categories.slice(0, DEFAULT_RESOURCE_CATEGORIES.length), [...DEFAULT_RESOURCE_CATEGORIES]);
++  assert.ok(model.categories.includes('工具与调试'));
++  assert.deepEqual(model.tags, ['开发', '效率']);
++  assert.equal(model.total, 2);
++  assert.equal(model.categoryCount, 2);
++});
++
++test('resource filters combine category, tag and full-text search', () => {
++  const workspace = { resources: [
++    sample(),
++    sample({ id: 'resource-2', title: 'Vite 指南', url: 'https://vite.dev/guide', category: '工作工具', tag: '前端', desc: '构建工具' }),
++    sample({ id: 'resource-3', title: 'Supabase 安全', tag: '安全', desc: 'RLS 与策略' }),
++  ] };
++  const model = buildResourceViewModel(workspace, { category: '官方文档', tag: '安全', query: 'rls' });
++  assert.deepEqual(model.rows.map((item) => item.id), ['resource-3']);
++  assert.equal(model.selectedCategory, '官方文档');
++  assert.equal(model.selectedTag, '安全');
++});
++
++test('stale category and tag filters safely fall back to all current resources', () => {
++  const model = buildResourceViewModel({ resources: [sample()] }, { category: '已删除分类', tag: '已删除标签' });
++  assert.equal(model.selectedCategory, '全部');
++  assert.equal(model.selectedTag, '');
++  assert.equal(model.filteredCount, 1);
++});
++
++test('deleting the last resource using a tag removes it from the derived tag index', () => {
++  const before = buildResourceViewModel({ resources: [sample()] }, { tag: '开发' });
++  const after = buildResourceViewModel({ resources: [] }, { tag: '开发' });
++  assert.deepEqual(before.tags, ['开发']);
++  assert.deepEqual(after.tags, []);
++  assert.equal(after.selectedTag, '');
++});
+diff --git a/tests/resources-store-contract.test.mjs b/tests/resources-store-contract.test.mjs
+new file mode 100644
+index 0000000..f39c69b
+--- /dev/null
++++ b/tests/resources-store-contract.test.mjs
+@@ -0,0 +1,34 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++
++const store = fs.readFileSync(new URL('../src/stores/workspace.ts', import.meta.url), 'utf8');
++const page = fs.readFileSync(new URL('../src/views/ResourcesView.vue', import.meta.url), 'utf8');
++
++test('resource create and update are committed through the atomic workspace mutation path', () => {
++  assert.match(store, /async function createResource\([\s\S]*?return commitMutation\(/);
++  assert.match(store, /async function updateResource\([\s\S]*?return commitMutation\(/);
++  assert.match(store, /findDuplicateResource\(draft\.resources, clean\.url/);
++  assert.match(store, /expectedResource && JSON\.stringify\(current\) !== JSON\.stringify\(expectedResource\)/);
++});
++
++test('resource delete keeps an indexed undo snapshot and restore checks for duplicate IDs', () => {
++  assert.match(store, /async function deleteResource\([\s\S]*?resourceUndoItems\.value = \[\.\.\.resourceUndoItems\.value, entry\]/);
++  assert.match(store, /async function undoDeleteResource\([\s\S]*?draft\.resources\.some\(\(resource\) => resource\.id === entry\.resource\.id\)/);
++  assert.match(store, /findDuplicateResource\(draft\.resources, entry\.resource\.url\)/);
++  assert.match(store, /restoreResourceUndoQueue\(\)/);
++  assert.match(store, /clearResourceUndoQueue\(\)/);
++});
++
++test('resource page exposes full CRUD, query/category/tag filtering and safe external links', () => {
++  assert.match(page, /store\.createResource\(clean\)/);
++  assert.match(page, /store\.updateResource\(selectedId\.value, clean/);
++  assert.match(page, /store\.deleteResource\(resource\.id\)/);
++  assert.match(page, /store\.undoDeleteResource\(entry\.id\)/);
++  assert.match(page, /v-model="filters\.query"/);
++  assert.match(page, /aria-label="按分类筛选"/);
++  assert.match(page, /aria-label="按标签筛选"/);
++  assert.match(page, /rel="noopener noreferrer"/);
++  assert.match(page, /!parsed\.username/);
++  assert.match(page, /latestUndo && notice\.includes\('删除'\)/);
++});

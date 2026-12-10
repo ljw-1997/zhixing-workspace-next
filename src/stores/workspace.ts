@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { WorkspaceV5, DailyRecord, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
+import type { WorkspaceV5, DailyRecord, ResourceItem, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
 import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
+import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
 import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
@@ -26,6 +27,23 @@ export interface RecordUndoEntry {
   expiresAt: number;
 }
 
+export interface ResourceInput {
+  title: string;
+  url: string;
+  category?: string;
+  tag?: string;
+  desc?: string;
+}
+
+export interface ResourceUndoEntry {
+  id: string;
+  label: string;
+  resource: ResourceItem;
+  index: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface LedgerTransactionInput {
   type: LedgerType;
   date: string;
@@ -37,7 +55,9 @@ export interface LedgerTransactionInput {
 }
 
 const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
+const RESOURCE_UNDO_KEY = 'zhixing-workspace-next.resource-delete-undo.v1';
 const RECORD_UNDO_WINDOW_MS = 10_000;
+const RESOURCE_UNDO_WINDOW_MS = 10_000;
 function createId(prefix: string): string {
   const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -54,6 +74,15 @@ function persistUndoQueue(entries: RecordUndoEntry[]): void {
   }
 }
 
+function persistResourceUndoQueue(entries: ResourceUndoEntry[]): void {
+  try {
+    if (!entries.length) sessionStorage.removeItem(RESOURCE_UNDO_KEY);
+    else sessionStorage.setItem(RESOURCE_UNDO_KEY, JSON.stringify(entries.slice(-40)));
+  } catch {
+    // The undo action remains available in memory if sessionStorage is unavailable.
+  }
+}
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspace = ref<WorkspaceV5>(defaultWorkspace());
   const initialized = ref(false);
@@ -65,7 +94,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const lastUpdatedAt = ref('');
   const legacyMirrorError = ref('');
   const recordUndoItems = ref<RecordUndoEntry[]>([]);
+  const resourceUndoItems = ref<ResourceUndoEntry[]>([]);
   const undoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const resourceUndoTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const counts = computed(() => ({
     records: workspace.value.records.length,
@@ -134,6 +165,56 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     restored.forEach(scheduleUndoExpiry);
   }
 
+  function removeResourceUndoEntry(id: string) {
+    const timer = resourceUndoTimers.get(id);
+    if (timer) clearTimeout(timer);
+    resourceUndoTimers.delete(id);
+    resourceUndoItems.value = resourceUndoItems.value.filter((entry) => entry.id !== id);
+    persistResourceUndoQueue(resourceUndoItems.value);
+  }
+
+  function scheduleResourceUndoExpiry(entry: ResourceUndoEntry) {
+    const previous = resourceUndoTimers.get(entry.id);
+    if (previous) clearTimeout(previous);
+    const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
+    resourceUndoTimers.set(entry.id, setTimeout(() => removeResourceUndoEntry(entry.id), delay));
+  }
+
+  function restoreResourceUndoQueue() {
+    let parsed: unknown;
+    try {
+      const raw = sessionStorage.getItem(RESOURCE_UNDO_KEY);
+      if (!raw) return;
+      parsed = JSON.parse(raw);
+    } catch {
+      try { sessionStorage.removeItem(RESOURCE_UNDO_KEY); } catch { /* storage may be disabled */ }
+      return;
+    }
+    if (!Array.isArray(parsed)) return;
+    const now = Date.now();
+    const existingIds = new Set(workspace.value.resources.map((resource) => resource.id));
+    const restored = parsed.filter((entry): entry is ResourceUndoEntry =>
+      Boolean(entry)
+      && typeof entry.id === 'string'
+      && entry.resource && typeof entry.resource.id === 'string'
+      && typeof entry.resource.title === 'string'
+      && typeof entry.resource.url === 'string'
+      && Number.isInteger(entry.index) && entry.index >= 0
+      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
+      && !existingIds.has(entry.resource.id),
+    ).slice(-40);
+    resourceUndoItems.value = restored;
+    persistResourceUndoQueue(restored);
+    restored.forEach(scheduleResourceUndoExpiry);
+  }
+
+  function clearResourceUndoQueue() {
+    resourceUndoItems.value = [];
+    resourceUndoTimers.forEach((timer) => clearTimeout(timer));
+    resourceUndoTimers.clear();
+    persistResourceUndoQueue([]);
+  }
+
   async function loadSavedRow() {
     const row = await getWorkspaceRow();
     if (row) updateFromRow(row);
@@ -153,6 +234,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       await loadSavedRow();
       initialized.value = true;
       restoreRecordUndoQueue();
+      restoreResourceUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message || '工作区初始化失败。';
     } finally {
@@ -175,6 +257,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
       persistUndoQueue([]);
+      clearResourceUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -195,6 +278,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
       persistUndoQueue([]);
+      clearResourceUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -215,6 +299,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
       persistUndoQueue([]);
+      clearResourceUndoQueue();
     } catch (cause) {
       error.value = (cause as Error).message;
       throw cause;
@@ -332,6 +417,93 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return true;
     });
     removeUndoEntry(id);
+    return restored;
+  }
+
+  async function createResource(input: ResourceInput): Promise<ResourceItem> {
+    const clean = normalizeResourceInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const duplicate = findDuplicateResource(draft.resources, clean.url);
+      if (duplicate) throw new Error('这个链接已经收藏，请打开现有资源编辑，或使用不同的链接。');
+      const resource: ResourceItem = {
+        id: createId('resource'),
+        ...clean,
+        createdAt: now,
+        custom: true,
+      };
+      draft.resources.push(resource);
+      return resource;
+    });
+  }
+
+  async function updateResource(
+    id: string,
+    input: ResourceInput,
+    expectedResource?: ResourceItem,
+  ): Promise<ResourceItem> {
+    const clean = normalizeResourceInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const index = draft.resources.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这条资源已不存在，请刷新列表后重试。');
+      const current = draft.resources[index];
+      if (expectedResource && JSON.stringify(current) !== JSON.stringify(expectedResource)) {
+        throw new Error('这条资源已在其他页面或标签页中发生变化。为避免覆盖，请重新打开最新资源再编辑。');
+      }
+      const duplicate = findDuplicateResource(draft.resources, clean.url, id);
+      if (duplicate) throw new Error('另一条收藏已使用这个链接，请合并或更换链接。');
+      const updated: ResourceItem = {
+        ...current,
+        ...clean,
+        id: current.id,
+        ...(current.createdAt ? { createdAt: current.createdAt } : { createdAt: now }),
+        updatedAt: now,
+      };
+      draft.resources[index] = updated;
+      return updated;
+    });
+  }
+
+  async function deleteResource(id: string): Promise<ResourceUndoEntry> {
+    const removed = await commitMutation((draft) => {
+      const index = draft.resources.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这条资源已不存在。');
+      const [resource] = draft.resources.splice(index, 1);
+      return { resource, index };
+    });
+    const now = Date.now();
+    const entry: ResourceUndoEntry = {
+      id: createId('undo-resource'),
+      label: removed.resource.title || '未命名资源',
+      resource: removed.resource,
+      index: removed.index,
+      createdAt: now,
+      expiresAt: now + RESOURCE_UNDO_WINDOW_MS,
+    };
+    resourceUndoItems.value = [...resourceUndoItems.value, entry].slice(-40);
+    persistResourceUndoQueue(resourceUndoItems.value);
+    scheduleResourceUndoExpiry(entry);
+    return entry;
+  }
+
+  async function undoDeleteResource(id: string): Promise<boolean> {
+    const entry = resourceUndoItems.value.find((item) => item.id === id);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      if (entry) removeResourceUndoEntry(id);
+      return false;
+    }
+    const restored = await commitMutation((draft) => {
+      if (draft.resources.some((resource) => resource.id === entry.resource.id)) return false;
+      const duplicate = findDuplicateResource(draft.resources, entry.resource.url);
+      if (duplicate) {
+        throw new Error('这条资源的链接已被重新收藏，撤销后会产生重复记录。请先检查现有收藏。');
+      }
+      const index = Math.min(entry.index, draft.resources.length);
+      draft.resources.splice(index, 0, entry.resource);
+      return true;
+    });
+    removeResourceUndoEntry(id);
     return restored;
   }
 
@@ -535,9 +707,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
-    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems,
+    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems,
     init, refreshFromLegacy, importJson, applyRemote,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
+    createResource, updateResource, deleteResource, undoDeleteResource,
     createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
     saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
     saveLedgerCategory, deleteLedgerCategory,
