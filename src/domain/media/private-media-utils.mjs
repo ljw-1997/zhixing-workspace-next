@@ -59,7 +59,7 @@ export function parsePrivateMediaReference(reference) {
 
 export function normalizePrivateMediaMime(value, fallback = 'application/octet-stream') {
   const mime = String(value || fallback).toLowerCase().split(';')[0].trim();
-  if (!mime || mime.length > 160 || /[\\u0000-\\u001f\\u007f]/.test(mime) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) {
+  if (!mime || mime.length > 160 || /[\u0000-\u001f\u007f]/.test(mime) || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) {
     throw new Error('附件 MIME 类型无效。');
   }
   return mime;
