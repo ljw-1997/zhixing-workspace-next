@@ -12,7 +12,7 @@ import { isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.m
 import { normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
-import { getSupabaseClient } from '../infrastructure/supabase/client';
+import { downloadPrivateMediaObject } from '../infrastructure/supabase/mediaStorage';
 import {
   discardKnowledgeMediaReferences,
   leaseKnowledgeMediaReferences,
@@ -20,7 +20,6 @@ import {
   uploadKnowledgeMedia,
 } from './knowledgeMediaRepository';
 
-const CLOUD_REFERENCE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
 const DATA_REFERENCE = /^data:(image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+)|text\/(?:plain|csv|markdown));base64,([a-z0-9+/]+={0,2})$/i;
 const MIME_EXTENSIONS: Record<string, string> = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
@@ -85,25 +84,9 @@ function extensionFor(name: string, mime: string): string {
   return MIME_EXTENSIONS[mime] || 'bin';
 }
 
-function cloudReferenceParts(reference: string): { ownerId: string; objectName: string } {
-  const match = CLOUD_REFERENCE.exec(reference);
-  if (!match) throw new Error('备份包含格式无效的 Supabase Storage 引用。');
-  return { ownerId: match[1].toLowerCase(), objectName: match[2] };
-}
-
-async function downloadCloudMedia(reference: string): Promise<Blob> {
-  const { ownerId, objectName } = cloudReferenceParts(reference);
-  const client = await getSupabaseClient();
-  if (!client) throw new Error('完整备份包含云端附件，但当前浏览器尚未配置 Supabase。');
-  const { data: authData, error: authError } = await client.auth.getUser();
-  if (authError) throw authError;
-  if (!authData.user || authData.user.id !== ownerId) {
-    throw new Error('当前登录账号与备份中的云端附件所有者不一致。请使用原账号导出完整备份。');
-  }
-  const { data, error } = await client.storage.from('knowledge-media').download(`${ownerId}/${objectName}`);
-  if (error) throw error;
-  if (!(data instanceof Blob)) throw new Error(`无法读取云端附件：${objectName}`);
-  return data;
+async function downloadCloudMedia(reference: string): Promise<{ blob: Blob; name: string }> {
+  const downloaded = await downloadPrivateMediaObject(reference);
+  return { blob: downloaded.blob, name: downloaded.name };
 }
 
 function collectMediaNameHints(state: WorkspaceV5): Map<string, string> {
@@ -169,8 +152,9 @@ export async function createWorkspaceZipBackup(
       const metadata = localMetadata.get(reference);
       name = metadata?.name || name || '本地附件';
     } else if (reference.startsWith('supabase-storage://')) {
-      blob = await downloadCloudMedia(reference);
-      name = name || cloudReferenceParts(reference).objectName;
+      const downloaded = await downloadCloudMedia(reference);
+      blob = downloaded.blob;
+      name = name || downloaded.name;
     } else if (reference.startsWith('data:')) {
       blob = parseDataUrl(reference);
       const mimeExtension = MIME_EXTENSIONS[blob.type] || 'bin';
