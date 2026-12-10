@@ -65,9 +65,13 @@ test('local changes are observed but never auto-pushed by the Vue watcher', () =
   assert.match(settings, /pushWorkspaceWithRetry\(prepared\.state, remoteRevision\.value\)/);
 });
 
-test('remote pulls compare the reviewed local fingerprint inside the IndexedDB transaction', () => {
+test('remote pulls migrate media with revision CAS before local fingerprint-CAS replacement', () => {
   assert.match(settings, /const baseline = await getWorkspaceRow\(\)/);
-  assert.match(settings, /store\.applyRemote\(remote\.state, baseline\.fingerprint\)/);
+  assert.match(settings, /prepareWorkspaceMediaForCloud\(remote\.state/);
+  assert.match(settings, /store\.applyRemote\(prepared\.state, baseline\.fingerprint\)/);
+  assert.match(settings, /pushWorkspaceWithRetry\(prepared\.state, remote\.revision\)/);
+  assert.match(settings, /migration\.status === 'conflict'/);
+  assert.match(settings, /confirmedMeta\.revision !== restoreRevision/);
   assert.match(settings, /fetchRemoteWorkspaceRevision/);
   assert.match(settings, /latestMeta\.revision !== remote\.revision/);
   assert.match(workspaceStore, /replaceWorkspaceIfFingerprint\(/);

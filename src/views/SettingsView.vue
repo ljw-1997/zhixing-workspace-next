@@ -199,7 +199,7 @@ async function pullRemote() {
     error.value = '当前存在尚未处理的外部工作区更新或恢复问题。请先导入并核对本地快照。';
     return;
   }
-  if (!window.confirm('确定用云端工作区替换当前本地工作区？若本地版本在读取期间发生变化，替换会自动取消；成功时会保留本地恢复快照。')) return;
+  if (!window.confirm('确定用云端工作区替换当前本地工作区？恢复前会先检查并迁移云端旧版附件引用；若本地缺少 IndexedDB 附件原件或云端 revision 变化，恢复会取消。成功时会保留本地 Recovery snapshot。')) return;
   clearMessages(); busy.value = true;
   try {
     const baseline = await getWorkspaceRow();
@@ -214,11 +214,49 @@ async function pullRemote() {
       throw new Error('同步协调器已观察到更高的云端 revision。本次拉取已取消，请重新读取最新版本。');
     }
     if (hasActiveWorkspaceDraft()) throw new Error('读取云端期间出现了未保存的编辑草稿，已取消拉取。');
-    await store.applyRemote(remote.state, baseline.fingerprint);
-    acknowledgeRemoteWorkspace(remote.revision, remote.updated_at || '', workspaceFingerprint(store.workspace));
-    remoteRevision.value = syncState.value.remoteRevision ?? remote.revision;
-    remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || remote.updated_at || '';
-    notice.value = `云端工作区已应用到本地（revision ${remote.revision}）。替换前的本地状态已保存为恢复快照。`;
+
+    // Legacy cloud rows may contain inline Base64 or local IndexedDB media
+    // references. Prepare those binaries first and migrate the cloud row through
+    // the same revision CAS used by an explicit manual push. Existing cloud refs
+    // are accepted only when they belong to the currently signed-in user.
+    const prepared = await prepareWorkspaceMediaForCloud(remote.state, (progress) => {
+      notice.value = progress.message;
+    });
+    let restoreRevision = remote.revision;
+    let restoreUpdatedAt = remote.updated_at || '';
+    if (prepared.changed) {
+      const migration = await pushWorkspaceWithRetry(prepared.state, remote.revision);
+      if (migration.status === 'conflict') {
+        remoteRevision.value = migration.current?.revision ?? null;
+        remoteUpdatedAt.value = migration.current?.updated_at || '';
+        markRemoteWorkspaceConflict(migration.current?.revision ?? null, migration.current?.updated_at || '');
+        throw new Error('云端附件迁移期间发现 revision 冲突。云端与本地数据均未被覆盖；已上传附件仍留在待核验队列，请重新读取云端版本后再恢复。');
+      }
+      restoreRevision = migration.revision;
+      restoreUpdatedAt = migration.updatedAt;
+      const confirmedMeta = await fetchRemoteWorkspaceRevision();
+      if (!confirmedMeta || confirmedMeta.revision !== restoreRevision) {
+        markRemoteWorkspaceConflict(confirmedMeta?.revision ?? null, confirmedMeta?.updated_at || '');
+        throw new Error('云端附件迁移确认后又出现了更新的 revision。为避免应用过期数据，本次恢复已取消，请重新读取云端版本。');
+      }
+    }
+
+    if (syncState.value.remoteRevision !== null && syncState.value.remoteRevision > restoreRevision) {
+      markRemoteWorkspaceConflict(syncState.value.remoteRevision, syncState.value.remoteUpdatedAt);
+      throw new Error('媒体准备期间协调器观察到更高的云端 revision。本次恢复已取消，请重新读取最新版本。');
+    }
+    if (hasActiveWorkspaceDraft()) throw new Error('媒体准备期间出现了未保存的编辑草稿，已取消恢复。');
+
+    await store.applyRemote(prepared.state, baseline.fingerprint);
+    acknowledgeRemoteWorkspace(restoreRevision, restoreUpdatedAt, workspaceFingerprint(store.workspace));
+    remoteRevision.value = syncState.value.remoteRevision ?? restoreRevision;
+    remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || restoreUpdatedAt;
+    const mediaSummary = prepared.mediaStats.localObjects
+      ? `附件 ${prepared.mediaStats.uploadedObjects} 个新上传、${prepared.mediaStats.reusedObjects} 个按二进制校验复用。`
+      : '';
+    notice.value = prepared.changed
+      ? `云端工作区已应用到本地（revision ${restoreRevision}）。${mediaSummary}云端旧附件引用已通过 revision CAS 迁移；本地替换前版本已保存为 Recovery snapshot。`
+      : `云端工作区已应用到本地（revision ${restoreRevision}）。替换前的本地状态已保存为 Recovery snapshot。`;
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
