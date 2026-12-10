@@ -12,6 +12,7 @@ import {
   subscribeToRemoteWorkspace,
 } from '../services/supabaseWorkspaceService';
 import { exportJsonBackup } from '../services/workspaceMigration';
+import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
 import type { User } from '@supabase/supabase-js';
 
 const store = useWorkspaceStore();
@@ -27,6 +28,9 @@ const busy = ref(false);
 const notice = ref('');
 const error = ref('');
 const authMessage = ref('');
+const mediaInventory = ref<MediaInventoryReport | null>(null);
+const mediaInventoryBusy = ref(false);
+const mediaInventoryError = ref('');
 const unsubscribe = ref<null | (() => Promise<void>)>(null);
 const signedIn = computed(() => Boolean(user.value));
 const sourceLabels: Record<string, string> = {
@@ -42,6 +46,20 @@ function formatDate(value: string): string {
   if (!value) return '暂无';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+}
+function formatBytes(value: number | undefined): string {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+async function refreshMediaInventory() {
+  mediaInventoryBusy.value = true;
+  mediaInventoryError.value = '';
+  try { mediaInventory.value = await inspectMediaRepository(); }
+  catch (cause) { mediaInventoryError.value = (cause as Error).message || '媒体库盘点失败。'; }
+  finally { mediaInventoryBusy.value = false; }
 }
 
 async function refreshAuth() {
@@ -210,6 +228,7 @@ async function importLegacy() {
 }
 
 onMounted(async () => {
+  void refreshMediaInventory();
   if (configured.value) {
     try { await refreshAuth(); }
     catch (cause) { error.value = `Supabase 会话读取失败：${(cause as Error).message}`; }
@@ -237,6 +256,39 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
         <label class="button button-secondary file-button">导入 JSON 备份<input type="file" accept="application/json,.json" @change="importJson"></label>
       </div>
       <p class="small-note">重要：JSON 仅包含工作区结构化数据，不包含图片和附件二进制。需要完整媒体备份/恢复时，请通过左侧“完整旧版工作台”执行 ZIP 备份。</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div><p class="eyebrow">MEDIA REPOSITORY</p><h2>媒体资产盘点</h2></div>
+        <span class="pill" :class="mediaInventory?.scanComplete ? 'pill-green' : 'pill-muted'">{{ mediaInventory ? (mediaInventory.scanComplete ? '扫描完整' : '部分数据不可读') : '尚未扫描' }}</span>
+      </div>
+      <p class="muted">盘点当前浏览器共享的 V21.2.10 / Vue 本地附件库，并交叉检查当前工作区、旧版数据镜像、两套撤销队列及其他标签页的媒体租约。此页面只读，不会删除或迁移文件。</p>
+      <div v-if="mediaInventory" class="metric-grid">
+        <div><strong>{{ mediaInventory.totalItems }}</strong><span>本地媒体文件</span></div>
+        <div><strong>{{ formatBytes(mediaInventory.totalBytes) }}</strong><span>本地媒体占用</span></div>
+        <div><strong>{{ mediaInventory.referencedItems }}</strong><span>当前仍被引用</span></div>
+        <div><strong>{{ mediaInventory.unreferencedItems }}</strong><span>未发现引用（完整扫描时）</span></div>
+      </div>
+      <p v-if="mediaInventory?.storageEstimate" class="small-note">浏览器站点存储估算：{{ formatBytes(mediaInventory.storageEstimate.usage) }} / {{ formatBytes(mediaInventory.storageEstimate.quota) }}。云端引用数量：{{ mediaInventory?.cloudReferenceCount ?? 0 }}（仅统计工作区引用，不代表 Storage 对象总数）。</p>
+      <p v-if="mediaInventory && !mediaInventory.scanComplete" class="inline-warning">扫描不完整：为避免误判，未发现引用的文件数量已按 0 处理，不会显示为可核查的未引用文件。</p>
+      <div v-if="mediaInventory?.missingLocalReferences.length" class="inline-warning">发现 {{ mediaInventory.missingLocalReferences.length }} 个正文引用在本机媒体库中找不到对应文件。可能是文件被浏览器清理、数据迁移不完整，或附件原本保存在其他设备。</div>
+      <ul v-if="mediaInventory?.issues.length" class="small-note">
+        <li v-for="issue in mediaInventory.issues" :key="issue">{{ issue }}</li>
+      </ul>
+      <div class="button-row">
+        <button class="button button-secondary" :disabled="mediaInventoryBusy" @click="refreshMediaInventory">{{ mediaInventoryBusy ? '正在扫描…' : '重新扫描媒体库' }}</button>
+        <span v-if="mediaInventory" class="small-note">最近扫描：{{ formatDate(mediaInventory.scannedAt) }}</span>
+      </div>
+      <div v-if="mediaInventory?.entries.length" class="list-panel" aria-label="本地媒体文件清单">
+        <div v-for="entry in mediaInventory.entries.slice(0, 8)" :key="entry.reference" class="list-row">
+          <div><h3>{{ entry.name }}</h3><p>{{ entry.type }} · {{ formatBytes(entry.size) }}</p></div>
+          <small>{{ entry.referenced ? `已引用 · ${entry.referenceCount} 处` : (mediaInventory.scanComplete ? '未发现引用 · 仅供核查' : '引用状态无法判定') }}</small>
+        </div>
+        <p v-if="mediaInventory.entries.length > 8" class="small-note">仅展示前 8 项，共 {{ mediaInventory.entries.length }} 项。</p>
+      </div>
+      <p v-if="mediaInventoryError" class="error-panel" role="alert">{{ mediaInventoryError }}</p>
+      <p class="small-note">重要：本阶段只建立媒体资产盘点与统一访问边界，不提供自动清理。完整 ZIP 备份/恢复尚未迁移；请勿因为某个文件暂未被当前正文引用就手动删除它。</p>
     </section>
 
     <section class="panel">

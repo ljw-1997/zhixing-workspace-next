@@ -12,6 +12,10 @@ Vue Views
        │    ├─ Schema V5 validator / normalizer
        │    └─ Recovery snapshots
        ├─ IndexedDB Repository (Dexie)
+       ├─ Media Repository
+       │    ├─ typed legacy IndexedDB adapter
+       │    ├─ stable local / private Storage references
+       │    └─ reference inventory and leases
        └─ Supabase Workspace Service
             ├─ Auth
             ├─ revision compare-and-swap
@@ -51,11 +55,11 @@ Vue Views
 
 1. 领域命令层与表单校验：记录、资源、记账 CRUD。
 2. Tiptap 编辑器：实现当前旧版工具矩阵的逐项 parity test，再切换笔记编辑入口。
-3. Media Repository：封装 IndexedDB blob、Supabase Storage signed download、去重和引用计数。
+3. Media Repository：先建立共享 IndexedDB 媒体库的强类型适配器与只读引用盘点；已完成第一步。下一步再迁移 ZIP 备份/恢复与完整引用回收。
 4. ZIP 备份：将现有 ZIP 读写实现封装成 service，再迁移 UI；在完整校验前不替换旧实现。
 5. Sync Coordinator：统一旧版/新组件写入通知，保持单向快照、revision CAS、草稿冲突保护和重试退避。
 6. 逐模块切换新入口；每个模块需通过原版对照测试和 Playwright e2e 后才移除旧入口。
 
 ## 六、目前没有宣称完成的事项
 
-新 Vue 页面尚未提供完整记录编辑、完整资源管理、富文本工具栏、媒体上传/回收、ZIP 恢复、完整记账 CRUD 和高级统计。对应能力仍由 `public/legacy/` 承接。阶段一的完成标准是“新架构可启动、数据能安全接管、旧版功能不断档”，不是“所有页面已完成重写”。
+新架构已迁移日常记录、记账、资源收藏、知识库和共享媒体库的第一阶段盘点；完整 ZIP 备份/恢复、历史媒体自动回收、Supabase Storage 孤儿对象清理与高级同步协调仍由 `public/legacy/` 承接。媒体盘点当前为只读，不会将“未发现引用”自动解释为可安全删除。

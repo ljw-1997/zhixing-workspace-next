@@ -1,0 +1,795 @@
+diff --git a/PHASE6-APPLY.md b/PHASE6-APPLY.md
+new file mode 100644
+index 0000000..5bf3965
+--- /dev/null
++++ b/PHASE6-APPLY.md
+@@ -0,0 +1,73 @@
++# 第六阶段集成说明：媒体仓库与资产盘点
++
++本阶段以 GitHub `main` 上第五阶段 `feat: migrate knowledge module to Vue` 为基线：
++
++```text
++86f1d38f6e2121725c6f7787fa4f5927ca145bca
++```
++
++请先备份原工程，特别是 `src/services/knowledgeMediaRepository.ts` 和 `src/views/SettingsView.vue`。若本地已包含后续提交或自定义改动，应优先使用 PATCH 并检查冲突，不要无差别覆盖。
++
++## 集成方式一：解压 ZIP 覆盖
++
++将本 ZIP 解压到项目根目录，保持目录层级并允许覆盖同名文件。
++
++**覆盖 4 个已有文件：**
++
++- `README.md`
++- `docs/ARCHITECTURE.md`
++- `src/services/knowledgeMediaRepository.ts`
++- `src/views/SettingsView.vue`
++
++**新增 8 个文件：**
++
++- `PHASE6-APPLY.md`
++- `docs/PHASE6-MEDIA.md`
++- `src/domain/media/media-utils.mjs`
++- `src/domain/media/media-utils.d.mts`
++- `src/infrastructure/media/legacyMediaStore.ts`
++- `src/services/mediaRepository.ts`
++- `tests/media-domain.test.mjs`
++- `tests/media-store-contract.test.mjs`
++
++## 集成方式二：应用 Git 补丁
++
++在项目根目录执行：
++
++```bash
++git apply --check zhixing-phase6-media-repository.patch
++git apply zhixing-phase6-media-repository.patch
++```
++
++ZIP 覆盖与 Git 补丁两种方式选一种即可，不要重复应用。
++
++## 验证命令
++
++要求 Node.js `>=22.12.0`：
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++## 数据和安全边界
++
++- 不修改 Workspace Schema V5，不新增 Supabase 表，不修改 Supabase Storage policy。
++- 继续使用 `zhixing-workspace-media` IndexedDB 数据库的现有 V5 schema，不复制 Blob，也不升级数据库版本。
++- `public/legacy/media-store.js` 必须保留，因为旧版完整工作台仍共用该数据库和 API。
++- 设置页媒体盘点只读。即使显示“未发现引用”，也不会自动删除文件；扫描不完整时会隐藏未引用候选数。
++- 本阶段不替换旧版 ZIP 备份/恢复，不执行 Supabase Storage 对象删除。
++
++全部检查通过后再提交：
++
++```bash
++git status
++git add -A
++git commit -m "feat: add shared media repository inventory"
++git push origin main
++```
++
++推送后检查 GitHub Actions `Verify and deploy` 成功，再检查设置页“媒体资产盘点”。
+diff --git a/README.md b/README.md
+index 0aba64d..feeaf61 100644
+--- a/README.md
++++ b/README.md
+@@ -25,13 +25,14 @@
+ - 记账：交易新增/编辑/删除，记账人、事项模板和收支类别管理；支持月份/季度/全部时间、收支类型、记账人筛选，以及类别分布、人员贡献和近六个月趋势。
+ - 资源收藏：新增、编辑、删除与详情查看；支持安全打开外部链接、重复 URL 拦截、全文检索、分类/标签筛选和 10 秒删除撤销。
+ - 知识库：知识卡片新增、编辑、分组筛选、全文搜索、详情阅读和 10 秒删除撤销；Tiptap 富文本保留旧版字体/字号/颜色/高亮/对齐/缩进/列表/链接/表格工具，并支持图片和附件稳定引用。
++- 媒体仓库：通过强类型适配器复用旧版 IndexedDB 媒体数据库；设置页可只读盘点本地附件、工作区/撤销队列/跨标签页引用及缺失媒体，不自动删除文件。
+ - 本地数据通过 Dexie 事务写入，Schema v5 严格校验；资源、日常记录和记账均使用统一的 IndexedDB 事务写入边界。
+ - 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
+ 
+ ### 仍由旧版完整模块承接
+ 
+ - 完整 ZIP 媒体备份/恢复、历史附件迁移与回收重试、高级同步管理。
+-- 知识库历史媒体的完整生命周期清理仍由旧版工作台承接；新版取消编辑时会清理本次未保存上传，已保存附件不会被激进回收。
++- 已保存附件的自动垃圾回收与 Supabase Storage 孤儿对象清理仍未迁移；本阶段的媒体盘点是只读诊断。
+ 
+ 旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。尚未迁移的 ZIP 备份/恢复、历史附件清理和高级数据管理功能仍由旧版入口承接。
+ 
+@@ -41,6 +42,7 @@
+ - [记账迁移说明](docs/PHASE3-LEDGER.md)
+ - [资源收藏迁移说明](docs/PHASE4-RESOURCES.md)
+ - [知识库迁移说明](docs/PHASE5-KNOWLEDGE.md)
++- [媒体仓库与盘点说明](docs/PHASE6-MEDIA.md)
+ 
+ ## 本地运行与检查
+ 
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 51286bd..1973c2e 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -12,6 +12,10 @@ Vue Views
+        │    ├─ Schema V5 validator / normalizer
+        │    └─ Recovery snapshots
+        ├─ IndexedDB Repository (Dexie)
++       ├─ Media Repository
++       │    ├─ typed legacy IndexedDB adapter
++       │    ├─ stable local / private Storage references
++       │    └─ reference inventory and leases
+        └─ Supabase Workspace Service
+             ├─ Auth
+             ├─ revision compare-and-swap
+@@ -51,11 +55,11 @@ Vue Views
+ 
+ 1. 领域命令层与表单校验：记录、资源、记账 CRUD。
+ 2. Tiptap 编辑器：实现当前旧版工具矩阵的逐项 parity test，再切换笔记编辑入口。
+-3. Media Repository：封装 IndexedDB blob、Supabase Storage signed download、去重和引用计数。
++3. Media Repository：先建立共享 IndexedDB 媒体库的强类型适配器与只读引用盘点；已完成第一步。下一步再迁移 ZIP 备份/恢复与完整引用回收。
+ 4. ZIP 备份：将现有 ZIP 读写实现封装成 service，再迁移 UI；在完整校验前不替换旧实现。
+ 5. Sync Coordinator：统一旧版/新组件写入通知，保持单向快照、revision CAS、草稿冲突保护和重试退避。
+ 6. 逐模块切换新入口；每个模块需通过原版对照测试和 Playwright e2e 后才移除旧入口。
+ 
+ ## 六、目前没有宣称完成的事项
+ 
+-新 Vue 页面尚未提供完整记录编辑、完整资源管理、富文本工具栏、媒体上传/回收、ZIP 恢复、完整记账 CRUD 和高级统计。对应能力仍由 `public/legacy/` 承接。阶段一的完成标准是“新架构可启动、数据能安全接管、旧版功能不断档”，不是“所有页面已完成重写”。
++新架构已迁移日常记录、记账、资源收藏、知识库和共享媒体库的第一阶段盘点；完整 ZIP 备份/恢复、历史媒体自动回收、Supabase Storage 孤儿对象清理与高级同步协调仍由 `public/legacy/` 承接。媒体盘点当前为只读，不会将“未发现引用”自动解释为可安全删除。
+diff --git a/docs/PHASE6-MEDIA.md b/docs/PHASE6-MEDIA.md
+new file mode 100644
+index 0000000..dc2fd0c
+--- /dev/null
++++ b/docs/PHASE6-MEDIA.md
+@@ -0,0 +1,40 @@
++# 第六阶段：统一媒体仓库与资产盘点
++
++## 目标
++
++把新版知识库对旧版全局媒体对象的直接访问收口到一个强类型适配器，并在设置页提供只读媒体资产盘点。继续复用 V21.2.10 已有的 IndexedDB 数据库，避免新旧应用分别创建数据库或迁移 Blob 时产生双份数据。
++
++## 本阶段包含
++
++- `src/infrastructure/media/legacyMediaStore.ts`：对旧版媒体库提供统一的强类型接口，封装上传、去重上传、Blob/对象 URL 读取、清单、条件删除和存储估算能力。
++- `src/services/knowledgeMediaRepository.ts`：不再直接访问 `window.EmbeddedMediaStore`，统一经适配器读取本地媒体库；云端仍通过现有私有 `knowledge-media` Bucket 与签名 URL 访问。
++- `src/services/mediaRepository.ts`：扫描当前 Workspace V5、旧版 localStorage 镜像、新版知识撤销队列、旧版两代撤销队列和跨标签页租约，生成媒体引用报告。
++- `src/domain/media/media-utils.mjs`：纯函数统计文件数量、占用、引用次数、缺失引用与未引用候选。
++- 设置页“媒体资产盘点”：显示本地文件数、占用、当前引用、未发现引用的候选、缺失本地媒体引用和浏览器配额估算。
++
++## 安全边界
++
++1. IndexedDB 数据库名称仍为 `zhixing-workspace-media`，版本仍为 5；本阶段不升级 IndexedDB schema，也不复制附件二进制。
++2. 旧版 `public/legacy/media-store.js` 保留为底层存储实现，旧工作台继续使用同一个 API 和同一批媒体对象。
++3. 盘点会同时读取当前工作区、旧版镜像、撤销队列和有效跨标签页租约。
++4. 只要任一存储区无法读取或撤销/租约数据格式异常，扫描就标记为不完整，并将“未发现引用”候选数置零，避免误判。
++5. 本阶段不自动删除本地文件，不删除 Supabase 对象，不生成公开 URL，也不修改任何笔记正文。
++6. 云端引用数量来自工作区正文引用，不代表 Supabase Storage 中的实际对象总数。
++
++## 尚未包含
++
++- 完整 ZIP 媒体备份/恢复迁移。
++- Supabase Storage 全量对象盘点与孤儿对象回收。
++- 本地附件自动垃圾回收。
++- 跨设备媒体冲突协调与批量迁移。
++
++这些功能应在 ZIP 备份/恢复具备可验证完整性后，再建立带恢复快照、确认和重试机制的清理流程。
++
++## 验证
++
++```bash
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
+diff --git a/src/domain/media/media-utils.d.mts b/src/domain/media/media-utils.d.mts
+new file mode 100644
+index 0000000..7def953
+--- /dev/null
++++ b/src/domain/media/media-utils.d.mts
+@@ -0,0 +1,32 @@
++export interface MediaInventoryRecord {
++  reference: string;
++  name?: string;
++  type?: string;
++  size?: number;
++  createdAt?: number;
++  lastReferencedAt?: number;
++}
++
++export interface MediaInventoryEntry extends Required<MediaInventoryRecord> {
++  referenceCount: number;
++  referenced: boolean;
++  reviewAsUnused: boolean;
++}
++
++export interface MediaInventorySummary {
++  scanComplete: boolean;
++  totalItems: number;
++  totalBytes: number;
++  referencedItems: number;
++  unreferencedItems: number;
++  cloudReferenceCount: number;
++  missingLocalReferences: string[];
++  entries: MediaInventoryEntry[];
++}
++
++export function summarizeMediaInventory(input?: {
++  records?: MediaInventoryRecord[];
++  localReferences?: string[];
++  cloudReferences?: string[];
++  scanComplete?: boolean;
++}): MediaInventorySummary;
+diff --git a/src/domain/media/media-utils.mjs b/src/domain/media/media-utils.mjs
+new file mode 100644
+index 0000000..36ce63d
+--- /dev/null
++++ b/src/domain/media/media-utils.mjs
+@@ -0,0 +1,49 @@
++/**
++ * Pure helpers for a read-only local media inventory.
++ * No candidate is considered safe to review as unused when reference scanning
++ * was incomplete (for example, storage access was blocked or an undo queue was
++ * malformed).
++ */
++export function summarizeMediaInventory({ records = [], localReferences = [], cloudReferences = [], scanComplete = true } = {}) {
++  if (!Array.isArray(records) || !Array.isArray(localReferences) || !Array.isArray(cloudReferences)) {
++    throw new Error('媒体盘点参数格式无效。');
++  }
++  const referenceCounts = new Map();
++  for (const reference of localReferences) {
++    if (typeof reference !== 'string' || !reference.startsWith('indexeddb-media://')) continue;
++    referenceCounts.set(reference, (referenceCounts.get(reference) || 0) + 1);
++  }
++
++  const seen = new Set();
++  const entries = records.map((record) => {
++    const reference = String(record?.reference || '');
++    if (!reference || seen.has(reference)) throw new Error('媒体存储返回了空引用或重复引用，已停止盘点。');
++    seen.add(reference);
++    const referenceCount = referenceCounts.get(reference) || 0;
++    return {
++      reference,
++      name: String(record?.name || '未命名附件'),
++      type: String(record?.type || 'application/octet-stream'),
++      size: Math.max(0, Number(record?.size) || 0),
++      createdAt: Math.max(0, Number(record?.createdAt) || 0),
++      lastReferencedAt: Math.max(0, Number(record?.lastReferencedAt) || 0),
++      referenceCount,
++      referenced: referenceCount > 0,
++      reviewAsUnused: scanComplete && referenceCount === 0,
++    };
++  });
++
++  const missingLocalReferences = [...referenceCounts.keys()].filter((reference) => !seen.has(reference));
++  const referencedItems = entries.filter((entry) => entry.referenced).length;
++  const unreferencedItems = scanComplete ? entries.filter((entry) => entry.reviewAsUnused).length : 0;
++  return {
++    scanComplete: Boolean(scanComplete),
++    totalItems: entries.length,
++    totalBytes: entries.reduce((total, entry) => total + entry.size, 0),
++    referencedItems,
++    unreferencedItems,
++    cloudReferenceCount: new Set(cloudReferences.filter((reference) => typeof reference === 'string' && reference.startsWith('supabase-storage://'))).size,
++    missingLocalReferences,
++    entries,
++  };
++}
+diff --git a/src/infrastructure/media/legacyMediaStore.ts b/src/infrastructure/media/legacyMediaStore.ts
+new file mode 100644
+index 0000000..dd0b4db
+--- /dev/null
++++ b/src/infrastructure/media/legacyMediaStore.ts
+@@ -0,0 +1,55 @@
++/**
++ * Typed boundary for the V21.2.10 IndexedDB media store.
++ *
++ * The implementation intentionally reuses the existing database (name and
++ * schema version) so the old workbench and the Vue app never open competing
++ * IndexedDB schemas or copy attachment blobs into a second database.
++ */
++export interface LocalMediaRecord {
++  reference: string;
++  name: string;
++  type: string;
++  size: number;
++  createdAt?: number;
++  lastReferencedAt?: number;
++  contentHash?: string;
++}
++
++export interface LocalMediaUploadItem {
++  blob: Blob;
++  name?: string;
++  mime?: string;
++  type?: string;
++}
++
++export interface LocalMediaDeduplicatedResult {
++  references: string[];
++  createdReferences: string[];
++  reusedCount: number;
++}
++
++export interface LegacyMediaStoreApi {
++  isReference(value: string): boolean;
++  put(blob: Blob, metadata?: { name?: string; mime?: string; type?: string }): Promise<string>;
++  putManyDeduplicated?(items: LocalMediaUploadItem[]): Promise<LocalMediaDeduplicatedResult>;
++  getBlob(reference: string): Promise<Blob>;
++  getObjectUrl(reference: string): Promise<string>;
++  deleteMany(references: string[]): Promise<number>;
++  deleteManyIf?(references: string[], shouldDelete: (reference: string, record: { lastReferencedAt?: number }) => boolean): Promise<number>;
++  list(): Promise<LocalMediaRecord[]>;
++  estimate(): Promise<StorageEstimate | null>;
++  requestPersistence?(): Promise<boolean>;
++}
++
++export function isLocalMediaStoreAvailable(): boolean {
++  return typeof window !== 'undefined'
++    && Boolean(window.EmbeddedMediaStore)
++    && typeof window.EmbeddedMediaStore?.list === 'function';
++}
++
++export function getLocalMediaStore(): LegacyMediaStoreApi {
++  if (!isLocalMediaStoreAvailable()) {
++    throw new Error('本地附件存储尚未加载。请刷新页面后重试，或检查旧版媒体存储脚本是否正常加载。');
++  }
++  return window.EmbeddedMediaStore as LegacyMediaStoreApi;
++}
+diff --git a/src/services/knowledgeMediaRepository.ts b/src/services/knowledgeMediaRepository.ts
+index 5a051dd..c8f258f 100644
+--- a/src/services/knowledgeMediaRepository.ts
++++ b/src/services/knowledgeMediaRepository.ts
+@@ -2,6 +2,7 @@ import { getSupabaseClient } from '../infrastructure/supabase/client';
+ import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
+ import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
+ import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
+ 
+ const BUCKET = 'knowledge-media';
+ const SIGNED_URL_TTL_SECONDS = 60 * 60;
+@@ -169,10 +170,7 @@ export async function uploadKnowledgeMedia(file: File, kind: 'image' | 'attachme
+       return { reference, mime, name, size: file.size, newlyCreated: true };
+     }
+   }
+-  const store = window.EmbeddedMediaStore;
+-  if (!store || typeof store.put !== 'function') {
+-    throw new Error('本地附件存储尚未加载。请刷新页面后重试，或先在完整旧版中管理附件。');
+-  }
++  const store = getLocalMediaStore();
+   if (typeof store.putManyDeduplicated === 'function') {
+     const result = await store.putManyDeduplicated([{ blob: file, name, mime, type: mime }]);
+     const reference = result.references[0];
+@@ -199,9 +197,7 @@ export async function resolveKnowledgeMediaReference(reference: string, download
+   if (dataUrl.test(reference)) return reference;
+   if (!isKnowledgeMediaReference(reference)) throw new Error('知识卡片媒体引用格式无效。');
+   if (reference.startsWith('indexeddb-media://')) {
+-    const store = window.EmbeddedMediaStore;
+-    if (!store || typeof store.getObjectUrl !== 'function') throw new Error('本地附件存储不可用。');
+-    return store.getObjectUrl(reference);
++    return getLocalMediaStore().getObjectUrl(reference);
+   }
+   const match = CLOUD_REFERENCE.exec(reference);
+   if (!match) throw new Error('云端附件引用格式无效。');
+@@ -249,8 +245,8 @@ export async function discardKnowledgeMediaReferences(references: string[], expe
+   releaseKnowledgeMediaLeases(unique);
+   const live = await collectLiveMediaReferences();
+   if (local.length) {
+-    const store = window.EmbeddedMediaStore;
+-    if (store?.deleteManyIf) {
++    const store = getLocalMediaStore();
++    if (store.deleteManyIf) {
+       const safe = local.filter((reference) => !live.has(reference) && Number.isFinite(Number(expectedStamps[reference])));
+       if (safe.length) await store.deleteManyIf(safe, (reference, record) =>
+         !live.has(reference)
+diff --git a/src/services/mediaRepository.ts b/src/services/mediaRepository.ts
+new file mode 100644
+index 0000000..9b8472d
+--- /dev/null
++++ b/src/services/mediaRepository.ts
+@@ -0,0 +1,208 @@
++import {
++  collectKnowledgeMediaReferences,
++  isKnowledgeMediaReference,
++} from '../domain/knowledge/knowledge-utils.mjs';
++import { summarizeMediaInventory } from '../domain/media/media-utils.mjs';
++import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
++import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
++
++const LOCAL_LEASE_PREFIX = 'embedded-lab-media-lease-v1:';
++const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
++const LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v2';
++const OLDER_LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v1';
++
++export interface MediaInventoryEntry {
++  reference: string;
++  name: string;
++  type: string;
++  size: number;
++  createdAt: number;
++  lastReferencedAt: number;
++  referenceCount: number;
++  referenced: boolean;
++  reviewAsUnused: boolean;
++}
++
++export interface MediaInventoryReport {
++  scannedAt: string;
++  scanComplete: boolean;
++  issues: string[];
++  totalItems: number;
++  totalBytes: number;
++  referencedItems: number;
++  unreferencedItems: number;
++  cloudReferenceCount: number;
++  missingLocalReferences: string[];
++  entries: MediaInventoryEntry[];
++  storageEstimate: { usage?: number; quota?: number } | null;
++}
++
++function addReference(reference: unknown, target: string[], issues: string[], source: string): void {
++  if (typeof reference !== 'string' || !isKnowledgeMediaReference(reference)) {
++    issues.push(`${source} 包含无法识别的媒体引用，未将相关附件判定为未引用。`);
++    return;
++  }
++  target.push(reference);
++}
++
++function addNoteContents(notes: unknown, target: string[], issues: string[], source: string): void {
++  if (!Array.isArray(notes)) {
++    issues.push(`${source} 的笔记列表格式异常，未将附件判定为未引用。`);
++    return;
++  }
++  for (const note of notes) {
++    if (!note || typeof note !== 'object' || typeof note.content !== 'string') {
++      issues.push(`${source} 中存在无法读取的笔记内容，未将附件判定为未引用。`);
++      continue;
++    }
++    collectKnowledgeMediaReferences(note.content).forEach((reference) => target.push(reference));
++  }
++}
++
++function addReferencesFromNestedValue(value: unknown, target: string[], issues: string[], source: string, depth = 0): void {
++  if (depth > 20) {
++    issues.push(`${source} 的撤销数据嵌套层级过深，未将附件判定为未引用。`);
++    return;
++  }
++  if (typeof value === 'string') {
++    collectKnowledgeMediaReferences(value).forEach((reference) => target.push(reference));
++    return;
++  }
++  if (Array.isArray(value)) {
++    value.forEach((item) => addReferencesFromNestedValue(item, target, issues, source, depth + 1));
++    return;
++  }
++  if (value && typeof value === 'object') {
++    Object.values(value as Record<string, unknown>).forEach((item) => addReferencesFromNestedValue(item, target, issues, source, depth + 1));
++  }
++}
++
++function readJsonStorage(storage: Storage, key: string, issues: string[]): unknown | null {
++  let raw: string | null;
++  try { raw = storage.getItem(key); }
++  catch {
++    issues.push(`无法读取浏览器存储键 ${key}，媒体引用扫描不完整。`);
++    return null;
++  }
++  if (raw === null) return null;
++  try { return JSON.parse(raw) as unknown; }
++  catch {
++    issues.push(`浏览器存储键 ${key} 不是有效 JSON，媒体引用扫描不完整。`);
++    return null;
++  }
++}
++
++function collectStorageReferences(localReferences: string[], issues: string[]): void {
++  const legacy = readJsonStorage(window.localStorage, LEGACY_STORAGE_KEY, issues);
++  if (legacy !== null) {
++    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) {
++      issues.push('旧版工作区结构异常，媒体引用扫描不完整。');
++    } else {
++      addNoteContents((legacy as { notes?: unknown }).notes, localReferences, issues, '旧版工作区');
++    }
++  }
++
++  const knowledgeUndo = readJsonStorage(window.sessionStorage, KNOWLEDGE_UNDO_KEY, issues);
++  if (knowledgeUndo !== null) {
++    if (!Array.isArray(knowledgeUndo)) issues.push('新版知识库撤销队列格式异常，媒体引用扫描不完整。');
++    else knowledgeUndo.forEach((entry) => {
++      const note = (entry as { note?: { content?: unknown } } | null)?.note;
++      if (typeof note?.content === 'string') collectKnowledgeMediaReferences(note.content).forEach((reference) => localReferences.push(reference));
++      else if (note) issues.push('新版知识库撤销队列存在无法读取的笔记，媒体引用扫描不完整。');
++    });
++  }
++
++  const legacyUndo = readJsonStorage(window.sessionStorage, LEGACY_UNDO_KEY, issues);
++  if (legacyUndo !== null) {
++    if (!Array.isArray(legacyUndo)) issues.push('旧版撤销队列格式异常，媒体引用扫描不完整。');
++    else legacyUndo.forEach((entry) => {
++      if (!entry || typeof entry !== 'object') return;
++      const item = entry as { mediaCandidates?: unknown; patch?: unknown };
++      if (Array.isArray(item.mediaCandidates) && item.mediaCandidates.length) {
++        item.mediaCandidates.forEach((reference) => addReference(reference, localReferences, issues, '旧版撤销队列'));
++      } else if (item.patch) addReferencesFromNestedValue(item.patch, localReferences, issues, '旧版撤销队列');
++    });
++  }
++
++  const olderUndo = readJsonStorage(window.sessionStorage, OLDER_LEGACY_UNDO_KEY, issues);
++  if (olderUndo !== null) {
++    const snapshot = (olderUndo as { snapshot?: unknown } | null)?.snapshot;
++    if (typeof snapshot !== 'string') issues.push('旧版历史撤销快照无法读取，媒体引用扫描不完整。');
++    else {
++      try {
++        const parsed = JSON.parse(snapshot) as { notes?: unknown };
++        addNoteContents(parsed.notes, localReferences, issues, '旧版历史撤销快照');
++      } catch { issues.push('旧版历史撤销快照不是有效 JSON，媒体引用扫描不完整。'); }
++    }
++  }
++
++  const now = Date.now();
++  try {
++    for (let index = 0; index < window.localStorage.length; index += 1) {
++      const key = window.localStorage.key(index);
++      if (!key?.startsWith(LOCAL_LEASE_PREFIX)) continue;
++      const lease = readJsonStorage(window.localStorage, key, issues) as { expiresAt?: unknown; references?: unknown } | null;
++      if (!lease) continue;
++      if (!Number.isFinite(Number(lease.expiresAt))) {
++        issues.push(`媒体租约 ${key} 无有效过期时间，媒体引用扫描不完整。`);
++        continue;
++      }
++      if (Number(lease.expiresAt) <= now) continue;
++      if (!Array.isArray(lease.references)) {
++        issues.push(`媒体租约 ${key} 的引用列表无效，媒体引用扫描不完整。`);
++        continue;
++      }
++      lease.references.forEach((reference) => addReference(reference, localReferences, issues, `媒体租约 ${key}`));
++    }
++  } catch {
++    issues.push('无法完整枚举浏览器媒体租约，媒体引用扫描不完整。');
++  }
++}
++
++/**
++ * Read-only inventory of the shared V21.2.10/Vue local media database.
++ * It includes the active V5 workspace, legacy localStorage mirror, both apps'
++ * undo queues and live cross-tab media leases. This function never deletes
++ * files or mutates workspace content.
++ */
++export async function inspectMediaRepository(): Promise<MediaInventoryReport> {
++  const issues: string[] = [];
++  const references: string[] = [];
++  const cloudReferences: string[] = [];
++
++  try {
++    const row = await getWorkspaceRow();
++    if (row) addNoteContents(row.state.notes, references, issues, '当前工作区');
++  } catch {
++    issues.push('无法读取当前 IndexedDB 工作区，媒体引用扫描不完整。');
++  }
++
++  try { collectStorageReferences(references, issues); }
++  catch { issues.push('读取媒体引用相关浏览器存储时发生异常，媒体引用扫描不完整。'); }
++
++  const localReferences = references.filter((reference) => reference.startsWith('indexeddb-media://'));
++  references.filter((reference) => reference.startsWith('supabase-storage://')).forEach((reference) => cloudReferences.push(reference));
++
++  let records: Awaited<ReturnType<ReturnType<typeof getLocalMediaStore>['list']>> = [];
++  let storageEstimate: MediaInventoryReport['storageEstimate'] = null;
++  try {
++    const mediaStore = getLocalMediaStore();
++    records = await mediaStore.list();
++    try {
++      const estimate = await mediaStore.estimate();
++      storageEstimate = estimate ? { usage: estimate.usage, quota: estimate.quota } : null;
++    } catch { /* Quota estimation is optional and does not affect reference completeness. */ }
++  } catch (cause) {
++    issues.push(`无法读取本地媒体库：${(cause as Error)?.message || '未知错误'}`);
++  }
++
++  const scanComplete = issues.length === 0;
++  const summary = summarizeMediaInventory({ records, localReferences, cloudReferences, scanComplete });
++  return {
++    scannedAt: new Date().toISOString(),
++    issues: [...new Set(issues)],
++    ...summary,
++    storageEstimate,
++  };
++}
+diff --git a/src/views/SettingsView.vue b/src/views/SettingsView.vue
+index 28e0b6b..35ac27a 100644
+--- a/src/views/SettingsView.vue
++++ b/src/views/SettingsView.vue
+@@ -12,6 +12,7 @@ import {
+   subscribeToRemoteWorkspace,
+ } from '../services/supabaseWorkspaceService';
+ import { exportJsonBackup } from '../services/workspaceMigration';
++import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
+ import type { User } from '@supabase/supabase-js';
+ 
+ const store = useWorkspaceStore();
+@@ -27,6 +28,9 @@ const busy = ref(false);
+ const notice = ref('');
+ const error = ref('');
+ const authMessage = ref('');
++const mediaInventory = ref<MediaInventoryReport | null>(null);
++const mediaInventoryBusy = ref(false);
++const mediaInventoryError = ref('');
+ const unsubscribe = ref<null | (() => Promise<void>)>(null);
+ const signedIn = computed(() => Boolean(user.value));
+ const sourceLabels: Record<string, string> = {
+@@ -43,6 +47,20 @@ function formatDate(value: string): string {
+   const d = new Date(value);
+   return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+ }
++function formatBytes(value: number | undefined): string {
++  const bytes = Math.max(0, Number(value) || 0);
++  if (bytes < 1024) return `${bytes} B`;
++  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
++  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
++  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
++}
++async function refreshMediaInventory() {
++  mediaInventoryBusy.value = true;
++  mediaInventoryError.value = '';
++  try { mediaInventory.value = await inspectMediaRepository(); }
++  catch (cause) { mediaInventoryError.value = (cause as Error).message || '媒体库盘点失败。'; }
++  finally { mediaInventoryBusy.value = false; }
++}
+ 
+ async function refreshAuth() {
+   if (!configured.value) { user.value = null; return; }
+@@ -210,6 +228,7 @@ async function importLegacy() {
+ }
+ 
+ onMounted(async () => {
++  void refreshMediaInventory();
+   if (configured.value) {
+     try { await refreshAuth(); }
+     catch (cause) { error.value = `Supabase 会话读取失败：${(cause as Error).message}`; }
+@@ -239,6 +258,39 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
+       <p class="small-note">重要：JSON 仅包含工作区结构化数据，不包含图片和附件二进制。需要完整媒体备份/恢复时，请通过左侧“完整旧版工作台”执行 ZIP 备份。</p>
+     </section>
+ 
++    <section class="panel">
++      <div class="panel-heading">
++        <div><p class="eyebrow">MEDIA REPOSITORY</p><h2>媒体资产盘点</h2></div>
++        <span class="pill" :class="mediaInventory?.scanComplete ? 'pill-green' : 'pill-muted'">{{ mediaInventory ? (mediaInventory.scanComplete ? '扫描完整' : '部分数据不可读') : '尚未扫描' }}</span>
++      </div>
++      <p class="muted">盘点当前浏览器共享的 V21.2.10 / Vue 本地附件库，并交叉检查当前工作区、旧版数据镜像、两套撤销队列及其他标签页的媒体租约。此页面只读，不会删除或迁移文件。</p>
++      <div v-if="mediaInventory" class="metric-grid">
++        <div><strong>{{ mediaInventory.totalItems }}</strong><span>本地媒体文件</span></div>
++        <div><strong>{{ formatBytes(mediaInventory.totalBytes) }}</strong><span>本地媒体占用</span></div>
++        <div><strong>{{ mediaInventory.referencedItems }}</strong><span>当前仍被引用</span></div>
++        <div><strong>{{ mediaInventory.unreferencedItems }}</strong><span>未发现引用（完整扫描时）</span></div>
++      </div>
++      <p v-if="mediaInventory?.storageEstimate" class="small-note">浏览器站点存储估算：{{ formatBytes(mediaInventory.storageEstimate.usage) }} / {{ formatBytes(mediaInventory.storageEstimate.quota) }}。云端引用数量：{{ mediaInventory?.cloudReferenceCount ?? 0 }}（仅统计工作区引用，不代表 Storage 对象总数）。</p>
++      <p v-if="mediaInventory && !mediaInventory.scanComplete" class="inline-warning">扫描不完整：为避免误判，未发现引用的文件数量已按 0 处理，不会显示为可核查的未引用文件。</p>
++      <div v-if="mediaInventory?.missingLocalReferences.length" class="inline-warning">发现 {{ mediaInventory.missingLocalReferences.length }} 个正文引用在本机媒体库中找不到对应文件。可能是文件被浏览器清理、数据迁移不完整，或附件原本保存在其他设备。</div>
++      <ul v-if="mediaInventory?.issues.length" class="small-note">
++        <li v-for="issue in mediaInventory.issues" :key="issue">{{ issue }}</li>
++      </ul>
++      <div class="button-row">
++        <button class="button button-secondary" :disabled="mediaInventoryBusy" @click="refreshMediaInventory">{{ mediaInventoryBusy ? '正在扫描…' : '重新扫描媒体库' }}</button>
++        <span v-if="mediaInventory" class="small-note">最近扫描：{{ formatDate(mediaInventory.scannedAt) }}</span>
++      </div>
++      <div v-if="mediaInventory?.entries.length" class="list-panel" aria-label="本地媒体文件清单">
++        <div v-for="entry in mediaInventory.entries.slice(0, 8)" :key="entry.reference" class="list-row">
++          <div><h3>{{ entry.name }}</h3><p>{{ entry.type }} · {{ formatBytes(entry.size) }}</p></div>
++          <small>{{ entry.referenced ? `已引用 · ${entry.referenceCount} 处` : (mediaInventory.scanComplete ? '未发现引用 · 仅供核查' : '引用状态无法判定') }}</small>
++        </div>
++        <p v-if="mediaInventory.entries.length > 8" class="small-note">仅展示前 8 项，共 {{ mediaInventory.entries.length }} 项。</p>
++      </div>
++      <p v-if="mediaInventoryError" class="error-panel" role="alert">{{ mediaInventoryError }}</p>
++      <p class="small-note">重要：本阶段只建立媒体资产盘点与统一访问边界，不提供自动清理。完整 ZIP 备份/恢复尚未迁移；请勿因为某个文件暂未被当前正文引用就手动删除它。</p>
++    </section>
++
+     <section class="panel">
+       <div class="panel-heading"><div><p class="eyebrow">SUPABASE PROJECT</p><h2>云端连接配置</h2></div><span class="pill" :class="configured ? 'pill-green' : 'pill-muted'">{{ configured ? '已配置' : '未配置' }}</span></div>
+       <div class="form-grid">
+diff --git a/tests/media-domain.test.mjs b/tests/media-domain.test.mjs
+new file mode 100644
+index 0000000..917d2d6
+--- /dev/null
++++ b/tests/media-domain.test.mjs
+@@ -0,0 +1,56 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { summarizeMediaInventory } from '../src/domain/media/media-utils.mjs';
++
++const localA = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440000';
++const localB = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440001';
++const localMissing = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440002';
++const cloud = 'supabase-storage://knowledge-media/550e8400-e29b-41d4-a716-446655440000/manual.pdf';
++
++test('summarizes local media counts, sizes, and repeated references', () => {
++  const result = summarizeMediaInventory({
++    records: [
++      { reference: localA, name: 'image.png', type: 'image/png', size: 120 },
++      { reference: localB, name: 'notes.pdf', type: 'application/pdf', size: 880 },
++    ],
++    localReferences: [localA, localA],
++    cloudReferences: [cloud, cloud],
++  });
++  assert.equal(result.totalItems, 2);
++  assert.equal(result.totalBytes, 1000);
++  assert.equal(result.referencedItems, 1);
++  assert.equal(result.unreferencedItems, 1);
++  assert.equal(result.cloudReferenceCount, 1);
++  assert.equal(result.entries[0].referenceCount, 2);
++  assert.equal(result.entries[1].reviewAsUnused, true);
++});
++
++test('does not classify any local file as unused when reference scan is incomplete', () => {
++  const result = summarizeMediaInventory({
++    records: [{ reference: localA, size: 1 }, { reference: localB, size: 2 }],
++    localReferences: [localA],
++    scanComplete: false,
++  });
++  assert.equal(result.scanComplete, false);
++  assert.equal(result.referencedItems, 1);
++  assert.equal(result.unreferencedItems, 0);
++  assert.equal(result.entries[1].reviewAsUnused, false);
++});
++
++test('reports referenced files missing from local IndexedDB', () => {
++  const result = summarizeMediaInventory({
++    records: [{ reference: localA, size: 1 }],
++    localReferences: [localA, localMissing],
++  });
++  assert.deepEqual(result.missingLocalReferences, [localMissing]);
++});
++
++test('rejects duplicate local media records instead of silently hiding corruption', () => {
++  assert.throws(() => summarizeMediaInventory({
++    records: [{ reference: localA }, { reference: localA }],
++  }), /重复引用/);
++});
++
++test('rejects malformed inventory arguments', () => {
++  assert.throws(() => summarizeMediaInventory({ records: 'not-an-array' }), /参数格式无效/);
++});
+diff --git a/tests/media-store-contract.test.mjs b/tests/media-store-contract.test.mjs
+new file mode 100644
+index 0000000..c5733f9
+--- /dev/null
++++ b/tests/media-store-contract.test.mjs
+@@ -0,0 +1,40 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++
++const adapter = fs.readFileSync(new URL('../src/infrastructure/media/legacyMediaStore.ts', import.meta.url), 'utf8');
++const knowledgeRepository = fs.readFileSync(new URL('../src/services/knowledgeMediaRepository.ts', import.meta.url), 'utf8');
++const mediaRepository = fs.readFileSync(new URL('../src/services/mediaRepository.ts', import.meta.url), 'utf8');
++const legacyStore = fs.readFileSync(new URL('../public/legacy/media-store.js', import.meta.url), 'utf8');
++const settingsView = fs.readFileSync(new URL('../src/views/SettingsView.vue', import.meta.url), 'utf8');
++
++test('Vue uses one typed adapter for the shared legacy media database', () => {
++  assert.match(adapter, /export function getLocalMediaStore/);
++  assert.match(adapter, /window\.EmbeddedMediaStore/);
++  assert.match(adapter, /putManyDeduplicated\?/);
++  assert.match(adapter, /deleteManyIf\?/);
++  assert.doesNotMatch(knowledgeRepository, /window\.EmbeddedMediaStore/);
++  assert.match(knowledgeRepository, /getLocalMediaStore\(\)/);
++});
++
++test('the adapter reuses the existing versioned IndexedDB media store', () => {
++  assert.match(legacyStore, /const DB_NAME = 'zhixing-workspace-media'/);
++  assert.match(legacyStore, /const DB_VERSION = 5/);
++  assert.match(adapter, /schema version\)/);
++  assert.doesNotMatch(adapter, /indexedDB\.open\(/);
++});
++
++test('media inventory covers both workspaces, undo queues, and cross-tab leases', () => {
++  assert.match(mediaRepository, /getWorkspaceRow/);
++  assert.match(mediaRepository, /LEGACY_STORAGE_KEY/);
++  assert.match(mediaRepository, /knowledge-delete-undo/);
++  assert.match(mediaRepository, /embedded-lab-delete-undo-v2/);
++  assert.match(mediaRepository, /embedded-lab-delete-undo-v1/);
++  assert.match(mediaRepository, /LOCAL_LEASE_PREFIX/);
++});
++
++test('media settings are read-only and do not expose destructive cleanup actions', () => {
++  assert.match(settingsView, /inspectMediaRepository/);
++  assert.match(settingsView, /只读/);
++  assert.doesNotMatch(settingsView, /deleteMany\(|storage\.from\([^)]*\)\.remove\(|清理未引用附件/);
++});

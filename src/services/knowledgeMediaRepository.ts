@@ -2,6 +2,7 @@ import { getSupabaseClient } from '../infrastructure/supabase/client';
 import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
 import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
 
 const BUCKET = 'knowledge-media';
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
@@ -169,10 +170,7 @@ export async function uploadKnowledgeMedia(file: File, kind: 'image' | 'attachme
       return { reference, mime, name, size: file.size, newlyCreated: true };
     }
   }
-  const store = window.EmbeddedMediaStore;
-  if (!store || typeof store.put !== 'function') {
-    throw new Error('本地附件存储尚未加载。请刷新页面后重试，或先在完整旧版中管理附件。');
-  }
+  const store = getLocalMediaStore();
   if (typeof store.putManyDeduplicated === 'function') {
     const result = await store.putManyDeduplicated([{ blob: file, name, mime, type: mime }]);
     const reference = result.references[0];
@@ -199,9 +197,7 @@ export async function resolveKnowledgeMediaReference(reference: string, download
   if (dataUrl.test(reference)) return reference;
   if (!isKnowledgeMediaReference(reference)) throw new Error('知识卡片媒体引用格式无效。');
   if (reference.startsWith('indexeddb-media://')) {
-    const store = window.EmbeddedMediaStore;
-    if (!store || typeof store.getObjectUrl !== 'function') throw new Error('本地附件存储不可用。');
-    return store.getObjectUrl(reference);
+    return getLocalMediaStore().getObjectUrl(reference);
   }
   const match = CLOUD_REFERENCE.exec(reference);
   if (!match) throw new Error('云端附件引用格式无效。');
@@ -249,8 +245,8 @@ export async function discardKnowledgeMediaReferences(references: string[], expe
   releaseKnowledgeMediaLeases(unique);
   const live = await collectLiveMediaReferences();
   if (local.length) {
-    const store = window.EmbeddedMediaStore;
-    if (store?.deleteManyIf) {
+    const store = getLocalMediaStore();
+    if (store.deleteManyIf) {
       const safe = local.filter((reference) => !live.has(reference) && Number.isFinite(Number(expectedStamps[reference])));
       if (safe.length) await store.deleteManyIf(safe, (reference, record) =>
         !live.has(reference)
