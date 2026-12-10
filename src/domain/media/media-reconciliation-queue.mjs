@@ -66,12 +66,13 @@ export function enqueueMediaReconciliationReferences(storage, ownerId, reference
   // Read and validate existing rows first. A corrupt queue must never be silently
   // reset, because it may contain the only durable record of an uncertain upload.
   const existing = readMediaReconciliationQueue(storage, ownerId);
-  if (existing.length + unique.length > MAX_MEDIA_RECONCILIATION_QUEUE_ITEMS) {
+  const planned = unique.map((reference) => ({ reference, key: keyForReference(ownerId, reference) }));
+  const additions = planned.filter(({ key }) => storage.getItem(key) === null).length;
+  if (existing.length + additions > MAX_MEDIA_RECONCILIATION_QUEUE_ITEMS) {
     throw new Error('媒体核验队列已达到安全上限；已停止上传。');
   }
   let added = 0;
-  for (const reference of unique) {
-    const key = keyForReference(ownerId, reference);
+  for (const { reference, key } of planned) {
     const current = storage.getItem(key);
     if (current !== null) {
       readEntry(storage, key, ownerId);
