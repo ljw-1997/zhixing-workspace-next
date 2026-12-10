@@ -6,17 +6,6 @@ const UUID_RE = new RegExp('^' + UUID_SOURCE + '$', 'i');
 const LOCAL_REFERENCE_RE = new RegExp('^indexeddb-media://(' + UUID_SOURCE + ')$', 'i');
 const CLOUD_REFERENCE_RE = new RegExp('^supabase-storage://' + PRIVATE_MEDIA_BUCKET + '/(' + UUID_SOURCE + ')/([a-z0-9][a-z0-9._-]{0,159})$', 'i');
 
-const EXTENSION_TO_MIME = Object.freeze({
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
-  pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', md: 'text/markdown',
-  markdown: 'text/markdown', json: 'application/json', zip: 'application/zip',
-  gz: 'application/gzip', doc: 'application/msword', xls: 'application/vnd.ms-excel',
-  ppt: 'application/vnd.ms-powerpoint',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-});
 const MIME_TO_EXTENSION = Object.freeze({
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
   'image/avif': 'avif', 'image/bmp': 'bmp', 'application/pdf': 'pdf',
