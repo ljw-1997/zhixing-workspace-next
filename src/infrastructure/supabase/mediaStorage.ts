@@ -5,6 +5,7 @@ import {
   buildPrivateMediaObjectPath,
   createPrivateMediaReference,
   isMediaUuid,
+  isSupportedPrivateMediaMime,
   normalizePrivateMediaMime,
   parsePrivateMediaReference,
   PRIVATE_MEDIA_BUCKET,
@@ -133,7 +134,7 @@ export async function uploadPrivateMediaObject(
   assertPrivateMediaBlob(blob);
   const { client, ownerId } = await getAuthenticatedStorageContext(options.ownerId);
   const mime = normalizePrivateMediaMime(options.mime || blob.type || 'application/octet-stream');
-  if (!SUPPORTED_MIMES.has(mime)) {
+  if (!isSupportedPrivateMediaMime(mime)) {
     throw new Error('附件 MIME 类型不受支持；SVG、HTML 等可执行内容不能上传到知识媒体库。');
   }
   const name = safeName(options.name);
@@ -143,33 +144,33 @@ export async function uploadPrivateMediaObject(
   const objectName = path.slice(path.lastIndexOf('/') + 1);
   const reference = createPrivateMediaReference(ownerId, objectName);
 
+  let uploadError: Error | null = null;
   try {
     const { data, error } = await client.storage.from(PRIVATE_MEDIA_BUCKET).upload(path, blob, {
       cacheControl: '3600',
       upsert: false,
       contentType: mime,
     });
-    if (!error) {
-      return {
-        reference: data?.path ? createPrivateMediaReference(ownerId, data.path.slice(data.path.lastIndexOf('/') + 1)) : reference,
-        ownerId,
-        path: data?.path || path,
-        name,
-        mime,
-        size: blob.size,
-        newlyCreated: true,
-      };
+    if (error) {
+      uploadError = toError(error, 'Supabase Storage 上传失败。');
+    } else {
+      return { reference, ownerId, path, name, mime, size: blob.size, newlyCreated: true };
     }
-    const reused = await verifyExistingUpload(client, ownerId, objectName, blob, toError(error, 'Supabase Storage 上传失败。'));
-    return { reference, ownerId, path, name, mime, size: blob.size, newlyCreated: !reused };
   } catch (cause) {
-    // Network failures can occur after Storage accepted the upload. Verify the
-    // deterministic candidate before reporting failure, without ever overwriting.
-    if (cause instanceof Error && /二进制内容不一致|无法核验二进制|无法下载核验/.test(cause.message)) throw cause;
-    const uploadError = toError(cause, 'Supabase Storage 上传失败。');
-    const reused = await verifyExistingUpload(client, ownerId, objectName, blob, uploadError);
-    return { reference, ownerId, path, name, mime, size: blob.size, newlyCreated: !reused };
+    // A network failure can occur after Storage accepted the upload.
+    uploadError = toError(cause, 'Supabase Storage 上传失败。');
   }
+
+  // This is deliberately a byte-level verification, not a size-only duplicate
+  // heuristic. It also makes retries safe when the first response was lost.
+  await verifyExistingUpload(
+    client,
+    ownerId,
+    objectName,
+    blob,
+    uploadError || new Error('Supabase Storage 上传未确认。'),
+  );
+  return { reference, ownerId, path, name, mime, size: blob.size, newlyCreated: false };
 }
 
 export async function downloadPrivateMediaObject(reference: string): Promise<PrivateMediaDownloadResult> {
