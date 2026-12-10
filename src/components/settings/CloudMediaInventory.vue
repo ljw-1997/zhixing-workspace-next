@@ -57,7 +57,7 @@ watch(() => props.ownerId, () => {
         {{ report ? (report.scanComplete ? '扫描完整' : '引用信息不完整') : '尚未扫描' }}
       </span>
     </div>
-    <p class="muted">只读取当前登录账号在私有 knowledge-media Bucket 中的对象列表，并合并本地工作区、云端工作区、Dexie 恢复快照、两套撤销队列、活动编辑器和跨标签页媒体租约的引用。每页最多 100 项，最多遍历 200,000 个文件和 250,000 个目录项。不会上传、移动、删除或同步任何对象。</p>
+    <p class="muted">只读取当前登录账号在私有 knowledge-media Bucket 中的对象列表，并合并本地工作区、云端工作区、Dexie 恢复快照、两套撤销队列、活动编辑器、跨标签页媒体租约，以及新版媒体同步的待核验队列。每页最多 100 项，最多遍历 200,000 个文件和 250,000 个目录项。不会上传、移动、删除或同步任何对象。</p>
 
     <div v-if="!ownerId" class="inline-warning">请先在上方登录 Supabase 账号，再执行云端媒体盘点。</div>
     <div class="button-row">
@@ -76,6 +76,15 @@ watch(() => props.ownerId, () => {
       </div>
       <p class="small-note">当前云端 revision：{{ report.remoteRevision ?? '尚无记录' }}；云端更新时间：{{ formatDate(report.remoteUpdatedAt) }}；本地工作区更新时间：{{ formatDate(report.localUpdatedAt) }}。</p>
       <p v-if="report.pendingCleanupObjects" class="inline-warning">旧版同步模块的待清理队列中还有 {{ report.pendingCleanupObjects }} 个对象路径。此处只报告队列状态，不会代替旧版模块执行重试或删除。</p>
+      <p v-if="report.pendingReconciliationEntries === null" class="inline-warning">新版媒体待核验队列无法完整读取。为避免漏报，当前扫描已标记为不完整；请先处理扫描问题后重试。</p>
+      <p v-else-if="report.pendingReconciliationEntries" class="inline-warning">
+        新版媒体待核验队列有 {{ report.pendingReconciliationEntries }} 条记录；
+        <template v-if="report.pendingReconciliationPresentObjects !== null">
+          {{ report.pendingReconciliationPresentObjects }} 个对象已出现在 Storage，
+          {{ report.pendingReconciliationMissingObjects }} 个对象暂未出现在 Storage 列表。
+        </template>
+        这里只做只读核对，不会清除队列或删除对象。
+      </p>
       <p v-if="!report.scanComplete" class="inline-warning">本次引用扫描不完整。为避免误删，所有“未发现引用”对象均不会被列为待复核候选。请先处理以下问题，再重新扫描。</p>
       <ul v-if="report.issues.length" class="small-note">
         <li v-for="issue in report.issues" :key="issue">{{ issue }}</li>
@@ -86,14 +95,19 @@ watch(() => props.ownerId, () => {
             <h3>{{ entry.name }}</h3>
             <p>{{ entry.contentType }} · {{ formatBytes(entry.size) }}</p>
           </div>
-          <small v-if="entry.referenced">已发现引用 · {{ entry.referenceCount }} 处</small>
+          <small v-if="entry.referenced">
+            已发现引用 · {{ entry.referenceCount }} 处
+            <span v-if="entry.pendingReconciliation"> · 新版待核验记录</span>
+            <span v-if="entry.pendingCleanup"> · 旧版待清理记录</span>
+          </small>
+          <small v-else-if="entry.pendingReconciliation">新版待核验记录 · 暂未发现引用</small>
           <small v-else-if="entry.pendingCleanup">旧版待清理队列 · 仍需复核</small>
           <small v-else-if="report.scanComplete">未发现引用 · 仅供人工复核</small>
           <small v-else>引用状态无法判定</small>
         </div>
         <p v-if="report.entries.length > 12" class="small-note">仅展示前 12 项，共 {{ report.entries.length }} 项。</p>
       </div>
-      <p class="small-note">“未发现引用”不等于“可以删除”。恢复快照、撤销队列、活动编辑器、跨标签页租约和另一端工作区均纳入引用核对；此阶段只提供盘点，不提供删除操作。</p>
+      <p class="small-note">“未发现引用”不等于“可以删除”。恢复快照、撤销队列、活动编辑器、跨标签页租约和另一端工作区均纳入引用核对。新版待核验记录只是上传/提交过程的跟踪信息，不代表对象可以删除；此阶段只提供盘点，不提供删除操作。</p>
     </template>
     <p v-if="error" class="error-panel" role="alert">{{ error }}</p>
   </section>
