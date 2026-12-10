@@ -36,6 +36,7 @@ test('inventory UI distinguishes legacy GC queue from Vue reconciliation queue',
 
 test('queue visibility is strictly read-only and never clears candidate records or objects', () => {
   assert.doesNotMatch(inventory, /\.remove\s*\(|\.upload\s*\(|\.move\s*\(/);
-  assert.doesNotMatch(component, /删除对象|清理选中|批量删除/);
+  assert.doesNotMatch(component, /<(?:button|a)\\b[^>]*>[^<]*(?:删除|清理)/i);
+  assert.doesNotMatch(component, /@click=\"[^\"]*(?:remove|delete|cleanup|clear)/i);
   assert.match(component, /不会清除队列或删除对象/);
 });
