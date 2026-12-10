@@ -43,7 +43,7 @@ test('migration conflict aborts restore and leaves uploaded media in the durable
 
 test('cloud restore refuses foreign-owner Storage references and missing local media blobs', () => {
   assert.match(mediaService, /parsed\.ownerId !== ownerId/);
-  assert.match(mediaService, /当前 Supabase 账号的私有附件/);
+  assert.match(mediaService, /其他 Supabase 账号的私有附件/);
   assert.match(mediaService, /本机缺少附件元数据/);
   assert.match(mediaService, /getBlob\(candidate\.source\)/);
   assert.match(mediaService, /本机缺少附件/);
