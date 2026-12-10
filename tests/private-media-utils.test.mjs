@@ -46,7 +46,8 @@ test('local media identifiers map deterministically to owner-scoped Storage path
 
 test('MIME and extension normalization do not accept executable SVG images', () => {
   assert.equal(normalizePrivateMediaMime('IMAGE/PNG; charset=binary'), 'image/png');
-  assert.equal(getPrivateMediaExtension('image/jpeg', 'photo.jpeg'), 'jpeg');
+  assert.equal(getPrivateMediaExtension('image/jpeg', 'photo.jpeg'), 'jpg');
+  assert.equal(getPrivateMediaExtension('application/x-zip-compressed', 'archive.zip'), 'zip');
   assert.equal(getPrivateMediaExtension('application/octet-stream', 'report.bin'), 'bin');
   assert.throws(() => normalizePrivateMediaMime('text/html'), /MIME/);
   assert.throws(() => normalizePrivateMediaMime('image/png\u0000'), /MIME/);
