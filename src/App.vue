@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, onBeforeUnmount } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { useWorkspaceStore } from './stores/workspace';
+import { startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
 
 const store = useWorkspaceStore();
+const syncState = workspaceSyncState;
+let stopSyncCoordinator: (() => void) | null = null;
 const route = useRoute();
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const pageTitle = computed(() => String(route.meta.title || '知行台'));
@@ -14,7 +17,11 @@ const groups = [
   { label: '账户与数据', items: [{ to: '/settings', label: '设置与数据', icon: '⚙' }] },
 ];
 
-onMounted(() => { void store.init(); });
+onMounted(async () => {
+  await store.init();
+  stopSyncCoordinator = startWorkspaceSyncCoordinator(store);
+});
+onBeforeUnmount(() => { stopSyncCoordinator?.(); stopSyncCoordinator = null; });
 </script>
 
 <template>
@@ -41,9 +48,9 @@ onMounted(() => { void store.init(); });
     <main class="main-shell">
       <header class="topbar">
         <div><span class="eyebrow">知行台 / WORKSPACE</span><h1>{{ pageTitle }}</h1></div>
-        <div class="topbar-status">
-          <span class="status-dot" :class="store.recoveryRequired ? 'warning' : 'ready'"></span>
-          <span>{{ store.recoveryRequired ? '数据恢复保护' : '本地工作区' }}</span>
+        <div class="topbar-status" :title="syncState.message">
+          <span class="status-dot" :class="store.recoveryRequired || syncState.externalChange || syncState.remoteChanged ? 'warning' : syncState.connection === 'connected' ? 'ready' : ''"></span>
+          <span>{{ store.recoveryRequired ? '数据恢复保护' : syncState.externalChange ? '检测到标签页更新' : syncState.remoteChanged ? '云端版本变化' : syncState.localDirty ? '本地待推送' : syncState.connection === 'connected' ? '云端监听在线' : syncState.connection === 'signed-out' ? '本地工作区' : '同步协调中' }}</span>
         </div>
       </header>
       <div v-if="store.loading && !store.initialized" class="loading-panel">正在安全读取本地工作区…</div>

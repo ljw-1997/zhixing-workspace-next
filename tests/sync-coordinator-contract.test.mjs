@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = async (path) => readFile(new URL(path, import.meta.url), 'utf8');
+const [
+  coordinator,
+  supabaseService,
+  workspaceStore,
+  appShell,
+  settings,
+  legacySync,
+  legacyApp,
+  knowledgeView,
+  resourcesView,
+  recordsView,
+  ledgerView,
+] = await Promise.all([
+  read('../src/services/workspaceSyncCoordinator.ts'),
+  read('../src/services/supabaseWorkspaceService.ts'),
+  read('../src/stores/workspace.ts'),
+  read('../src/App.vue'),
+  read('../src/views/SettingsView.vue'),
+  read('../public/legacy/sync-client.js'),
+  read('../public/legacy/app.js'),
+  read('../src/views/KnowledgeView.vue'),
+  read('../src/views/ResourcesView.vue'),
+  read('../src/views/RecordsView.vue'),
+  read('../src/views/LedgerView.vue'),
+]);
+
+test('the coordinator is app-scoped and cleans up its watchers, auth and realtime subscriptions', () => {
+  assert.match(appShell, /await store\.init\(\)[\s\S]*startWorkspaceSyncCoordinator\(store\)/);
+  assert.match(appShell, /stopSyncCoordinator\?\.\(\)/);
+  assert.match(coordinator, /BroadcastChannel/);
+  assert.match(coordinator, /window\.addEventListener\('storage'/);
+  assert.match(coordinator, /removeEventListener\('storage'/);
+  assert.match(coordinator, /unsubscribeAuth/);
+  assert.match(coordinator, /closeRemoteSubscription/);
+});
+
+test('Realtime is user-scoped and exposes status plus complete remote snapshots', () => {
+  assert.match(supabaseService, /\.eq\('user_id', user\.id\)/);
+  assert.match(supabaseService, /event: '\*', schema: 'public', table: TABLE, filter:/);
+  assert.match(supabaseService, /subscribe\(\(status\) => \{ onStatus\?\.\(String\(status\)\); \}\)/);
+  assert.match(supabaseService, /fetchRemoteWorkspaceRevision/);
+  assert.match(supabaseService, /row\.new/);
+});
+
+test('polling and reconnect fallback remain read-only and bounded', () => {
+  assert.match(coordinator, /POLL_INTERVAL_MS = 20_000/);
+  assert.match(coordinator, /fetchRemoteWorkspaceRevision\(\)/);
+  assert.match(coordinator, /getSyncRetryDelay/);
+  assert.match(coordinator, /RETRY_MAX_MS/);
+  assert.match(coordinator, /window\.addEventListener\('online'/);
+  assert.match(coordinator, /visibilitychange/);
+});
+
+test('local changes are observed but never auto-pushed by the Vue watcher', () => {
+  const handler = coordinator.match(/function onWorkspaceFingerprintChanged[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(handler, /broadcastLocalChange/);
+  assert.doesNotMatch(handler, /pushWorkspaceWithRetry|pushWorkspaceWithRevision/);
+  assert.doesNotMatch(coordinator, /store\.applyRemote\(/);
+  assert.match(settings, /pushWorkspaceWithRetry\(snapshot, remoteRevision\.value\)/);
+});
+
+test('remote pulls compare the reviewed local fingerprint inside the IndexedDB transaction', () => {
+  assert.match(settings, /const baseline = await getWorkspaceRow\(\)/);
+  assert.match(settings, /store\.applyRemote\(remote\.state, baseline\.fingerprint\)/);
+  assert.match(settings, /fetchRemoteWorkspaceRevision/);
+  assert.match(settings, /latestMeta\.revision !== remote\.revision/);
+  assert.match(workspaceStore, /replaceWorkspaceIfFingerprint\(/);
+  assert.match(workspaceStore, /markExternalWorkspaceUpdate/);
+  assert.match(workspaceStore, /legacyUpdateAvailable\.value = true/);
+});
+
+test('pushing is blocked when a remote change or external workspace update is unresolved', () => {
+  assert.match(settings, /syncState\.value\.externalChange \|\| syncState\.value\.remoteChanged/);
+  assert.match(settings, /markRemoteWorkspaceConflict/);
+  assert.match(settings, /检测到尚未提交的编辑草稿/);
+  assert.match(coordinator, /revision compare-and-swap 检测到并发修改/);
+  assert.match(coordinator, /latestRevision !== null && latestRevision > revision/);
+});
+
+test('all Vue write forms expose an active-draft signal for safe pulls', () => {
+  for (const source of [knowledgeView, resourcesView, recordsView, ledgerView]) {
+    assert.match(source, /data-workspace-draft="true"/);
+  }
+  assert.match(coordinator, /document\.querySelector\('\[data-workspace-draft="true"\]'\)/);
+});
+
+test('legacy bridge only adopts a clean, verifiable shared snapshot', () => {
+  assert.match(legacySync, /window\.addEventListener\('storage', handleExternalWorkspaceStorage\)/);
+  assert.match(legacySync, /fingerprint\(previousShared\) !== fingerprint\(local\)/);
+  assert.match(legacySync, /!dirty[\s\S]*!pushInFlight[\s\S]*!inFlightUpload[\s\S]*!hasDraft/);
+  assert.match(legacySync, /adapter\.applyRemoteState\(incoming\)/);
+  assert.match(legacySync, /externalWorkspaceUpdatePending \|\| status\.mode === 'external-change'/);
+  assert.match(legacyApp, /if\(externalWorkspaceUpdatePending\)[\s\S]*return false/);
+  assert.match(legacyApp, /setExternalWorkspaceUpdatePending:value=>/);
+});
+
+test('legacy edits freeze on unresolved external updates and offer export-before-reload recovery', () => {
+  assert.match(legacySync, /status\.mode === 'external-change'/);
+  assert.match(legacyApp, /'external-change':'发现其他标签页更新'/);
+  assert.match(legacyApp, /sync-reload-workspace/);
+  assert.match(legacyApp, /export-data/);
+});

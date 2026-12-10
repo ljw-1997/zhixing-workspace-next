@@ -1,24 +1,36 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useWorkspaceStore } from '../stores/workspace';
 import { clearSupabaseConfig, hasSupabaseConfig, readSupabaseConfig, saveSupabaseConfig } from '../infrastructure/supabase/config';
 import {
   fetchRemoteWorkspace,
+  fetchRemoteWorkspaceRevision,
   getSignedInUser,
-  pushWorkspaceWithRevision,
   signInWithPassword,
   signOut,
   signUpWithPassword,
-  subscribeToRemoteWorkspace,
 } from '../services/supabaseWorkspaceService';
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
 import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
 import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+import {
+  acknowledgeExternalWorkspaceImport,
+  acknowledgeLocalWorkspacePush,
+  acknowledgeRemoteWorkspace,
+  hasActiveWorkspaceDraft,
+  markRemoteRevisionReviewed,
+  markRemoteWorkspaceConflict,
+  pushWorkspaceWithRetry,
+  refreshWorkspaceSyncCoordinator,
+  workspaceSyncState,
+} from '../services/workspaceSyncCoordinator';
 import type { User } from '@supabase/supabase-js';
 
 const store = useWorkspaceStore();
+const syncState = workspaceSyncState;
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const config = ref(readSupabaseConfig());
 const configured = ref(hasSupabaseConfig());
@@ -36,7 +48,6 @@ const mediaInventoryBusy = ref(false);
 const mediaInventoryError = ref('');
 const zipBusy = ref(false);
 const zipProgress = ref('');
-const unsubscribe = ref<null | (() => Promise<void>)>(null);
 const signedIn = computed(() => Boolean(user.value));
 const sourceLabels: Record<string, string> = {
   fresh: '新建的本地工作区',
@@ -69,25 +80,27 @@ async function refreshMediaInventory() {
 }
 
 async function refreshAuth() {
-  if (!configured.value) { user.value = null; return; }
+  if (!configured.value) {
+    user.value = null;
+    await refreshWorkspaceSyncCoordinator();
+    return;
+  }
   user.value = await getSignedInUser();
-  if (user.value) await startRealtime();
+  await refreshWorkspaceSyncCoordinator();
 }
 
-async function startRealtime() {
-  if (unsubscribe.value) await unsubscribe.value();
-  unsubscribe.value = null;
-  if (!user.value) return;
-  try {
-    unsubscribe.value = await subscribeToRemoteWorkspace((revision) => {
-      if (remoteRevision.value !== null && revision > remoteRevision.value) remoteRevision.value = null;
-      notice.value = `检测到云端有新版本（revision ${revision}）。当前已检查的版本已失效；请重新读取并比较，不会自动覆盖本地数据。`;
-    });
-  } catch (cause) {
-    // Realtime is advisory; manual revision checks remain available.
-    console.warn('Realtime subscription unavailable', cause);
-  }
-}
+watch(() => syncState.value.remoteChanged, (changed) => {
+  if (!changed) return;
+  remoteRevision.value = syncState.value.remoteRevision;
+  remoteUpdatedAt.value = syncState.value.remoteUpdatedAt;
+  notice.value = syncState.value.message;
+});
+
+watch(() => syncState.value.externalChange, (changed) => {
+  if (!changed) return;
+  remoteRevision.value = null;
+  notice.value = syncState.value.message;
+});
 
 async function saveConfig() {
   clearMessages(); busy.value = true;
@@ -104,8 +117,6 @@ async function removeConfig() {
   if (!window.confirm('移除 Supabase 配置？本地工作区不会删除，云端数据也不会被删除。')) return;
   clearMessages(); busy.value = true;
   try {
-    if (unsubscribe.value) await unsubscribe.value();
-    unsubscribe.value = null;
     clearSupabaseConfig(); config.value = { url: '', publishableKey: '' };
     configured.value = false; user.value = null; remoteRevision.value = null;
     notice.value = 'Supabase 配置已从此浏览器移除；本地数据保持不变。';
@@ -118,7 +129,7 @@ async function login() {
   try {
     user.value = await signInWithPassword(email.value.trim(), password.value);
     password.value = '';
-    await startRealtime();
+    await refreshWorkspaceSyncCoordinator();
     authMessage.value = '登录成功。';
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
@@ -133,7 +144,7 @@ async function register() {
     authMessage.value = result.needsEmailConfirmation
       ? '注册请求已提交，请先到邮箱完成验证，再返回登录。'
       : '注册成功。';
-    if (user.value) await startRealtime();
+    if (user.value) await refreshWorkspaceSyncCoordinator();
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
@@ -141,9 +152,8 @@ async function register() {
 async function logout() {
   clearMessages(); busy.value = true;
   try {
-    if (unsubscribe.value) await unsubscribe.value();
-    unsubscribe.value = null;
     await signOut(); user.value = null; remoteRevision.value = null;
+    await refreshWorkspaceSyncCoordinator();
     authMessage.value = '已退出登录。';
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
@@ -153,28 +163,73 @@ async function inspectRemote() {
   clearMessages(); busy.value = true;
   try {
     const remote = await fetchRemoteWorkspace();
-    remoteRevision.value = remote?.revision ?? 0;
+    const latestMeta = await fetchRemoteWorkspaceRevision();
+    const fetchedRevision = remote?.revision ?? 0;
+    const confirmedRevision = latestMeta?.revision ?? 0;
+    if (fetchedRevision !== confirmedRevision) {
+      remoteRevision.value = confirmedRevision;
+      remoteUpdatedAt.value = latestMeta?.updated_at || '';
+      markRemoteWorkspaceConflict(confirmedRevision, remoteUpdatedAt.value);
+      notice.value = '读取期间云端又发生变化。本次读取结果已过期，请重新读取后再决定同步方向。';
+      return;
+    }
+    remoteRevision.value = fetchedRevision;
     remoteUpdatedAt.value = remote?.updated_at || '';
-    if (!remote) notice.value = '云端目前没有工作区。下一次推送会尝试以 revision 0 创建，若并发创建则会被安全拦截。';
-    else notice.value = `已读取云端元数据：revision ${remote.revision}，更新时间 ${formatDate(remote.updated_at || '')}。此操作没有覆盖本地数据。`;
+    if (remote && workspaceFingerprint(remote.state) !== workspaceFingerprint(store.workspace)) {
+      markRemoteWorkspaceConflict(remote.revision, remote.updated_at || '');
+      notice.value = `已读取云端 revision ${remote.revision}，但云端内容与本地不同。系统已暂停推送，请核对后选择将云端版本应用到本机。`;
+    } else {
+      markRemoteRevisionReviewed(remoteRevision.value, remoteUpdatedAt.value);
+      notice.value = !remote
+        ? '云端目前没有工作区。下一次推送会尝试以 revision 0 创建，若并发创建则会被安全拦截。'
+        : `已读取云端元数据：revision ${remote.revision}，更新时间 ${formatDate(remote.updated_at || '')}。云端内容与本地一致。`;
+    }
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
 
 async function pullRemote() {
-  if (!window.confirm('确定用云端工作区替换当前本地工作区？替换前会自动保存一份本地恢复快照。')) return;
+  if (hasActiveWorkspaceDraft()) {
+    error.value = '检测到尚未提交的编辑草稿。请先保存或取消草稿，再应用云端快照。';
+    return;
+  }
+  if (store.legacyUpdateAvailable || store.recoveryRequired) {
+    error.value = '当前存在尚未处理的外部工作区更新或恢复问题。请先导入并核对本地快照。';
+    return;
+  }
+  if (!window.confirm('确定用云端工作区替换当前本地工作区？若本地版本在读取期间发生变化，替换会自动取消；成功时会保留本地恢复快照。')) return;
   clearMessages(); busy.value = true;
   try {
+    const baseline = await getWorkspaceRow();
+    if (!baseline) throw new Error('本地工作区尚未初始化，不能安全应用云端快照。');
     const remote = await fetchRemoteWorkspace();
     if (!remote) throw new Error('云端还没有工作区，不能执行拉取。');
-    await store.applyRemote(remote.state);
-    remoteRevision.value = remote.revision; remoteUpdatedAt.value = remote.updated_at || '';
+    const latestMeta = await fetchRemoteWorkspaceRevision();
+    if (!latestMeta || latestMeta.revision !== remote.revision) {
+      throw new Error('读取云端内容期间又出现了新 revision。为避免应用过期快照，请重新读取后再拉取。');
+    }
+    if (syncState.value.remoteRevision !== null && syncState.value.remoteRevision > remote.revision) {
+      throw new Error('同步协调器已观察到更高的云端 revision。本次拉取已取消，请重新读取最新版本。');
+    }
+    if (hasActiveWorkspaceDraft()) throw new Error('读取云端期间出现了未保存的编辑草稿，已取消拉取。');
+    await store.applyRemote(remote.state, baseline.fingerprint);
+    acknowledgeRemoteWorkspace(remote.revision, remote.updated_at || '', workspaceFingerprint(store.workspace));
+    remoteRevision.value = syncState.value.remoteRevision ?? remote.revision;
+    remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || remote.updated_at || '';
     notice.value = `云端工作区已应用到本地（revision ${remote.revision}）。替换前的本地状态已保存为恢复快照。`;
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
 
 async function pushLocal() {
+  if (store.legacyUpdateAvailable || store.recoveryRequired || syncState.value.externalChange || syncState.value.remoteChanged) {
+    error.value = '检测到外部工作区更新或恢复保护。请先导入并核对最新快照，不能推送当前旧版本。';
+    return;
+  }
+  if (hasActiveWorkspaceDraft()) {
+    error.value = '检测到尚未提交的编辑草稿。请先保存或取消草稿，再推送工作区。';
+    return;
+  }
   if (remoteRevision.value === null) {
     error.value = '请先点击“读取云端版本”，确认当前 revision 后再推送。';
     return;
@@ -182,13 +237,18 @@ async function pushLocal() {
   if (!window.confirm(`将当前本地工作区推送到云端？使用 revision ${remoteRevision.value} 做并发校验；如果云端已变化，本次操作会拒绝覆盖。`)) return;
   clearMessages(); busy.value = true;
   try {
-    const result = await pushWorkspaceWithRevision(store.workspace, remoteRevision.value);
+    const snapshot = structuredClone(store.workspace);
+    const snapshotFingerprint = workspaceFingerprint(snapshot);
+    const result = await pushWorkspaceWithRetry(snapshot, remoteRevision.value);
     if (result.status === 'conflict') {
       remoteRevision.value = null;
       remoteUpdatedAt.value = result.current?.updated_at || '';
+      markRemoteWorkspaceConflict(result.current?.revision ?? null, result.current?.updated_at || '');
       notice.value = '检测到云端 revision 冲突，未覆盖云端数据。请重新读取云端版本并人工比较后再决定。';
     } else {
-      remoteRevision.value = result.revision; remoteUpdatedAt.value = result.updatedAt;
+      acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, snapshotFingerprint);
+      remoteRevision.value = syncState.value.remoteRevision ?? result.revision;
+      remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || result.updatedAt;
       notice.value = `本地工作区已推送成功，云端 revision 更新为 ${result.revision}。`;
     }
   } catch (cause) { error.value = (cause as Error).message; }
@@ -287,6 +347,7 @@ async function importLegacy() {
   clearMessages(); busy.value = true;
   try {
     await store.refreshFromLegacy();
+    acknowledgeExternalWorkspaceImport();
     notice.value = '旧版浏览器数据已重新迁入。旧版媒体附件仍由兼容工作台负责管理。';
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
@@ -299,7 +360,6 @@ onMounted(async () => {
     catch (cause) { error.value = `Supabase 会话读取失败：${(cause as Error).message}`; }
   }
 });
-onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
 </script>
 
 <template>
@@ -313,10 +373,10 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
         <div><strong>{{ store.counts.transactions }}</strong><span>交易记录</span></div>
       </div>
       <p class="muted">当前来源：{{ sourceLabel }}。最近写入：{{ formatDate(store.lastUpdatedAt) }}。</p>
-      <div v-if="store.legacyUpdateAvailable" class="inline-warning">检测到旧版浏览器中有比当前新架构工作区更新的数据。系统不会自动覆盖；确认后可导入旧版最新快照。</div>
+      <div v-if="store.legacyUpdateAvailable" class="inline-warning">检测到另一个标签页或完整旧版工作台已更新共享快照。系统不会自动覆盖；请确认后导入最新快照。</div>
       <div v-if="store.recoveryRequired" class="inline-warning">旧版数据需要恢复核查。请勿清理浏览器旧数据；原始内容已保存到恢复区。</div>
       <div class="button-row">
-        <button class="button button-secondary" :disabled="busy" @click="importLegacy">重新导入旧版快照</button>
+        <button class="button button-secondary" :disabled="busy" @click="importLegacy">导入最新共享快照</button>
         <button class="button button-secondary" :disabled="busy" @click="exportBackup">导出 JSON 备份</button>
         <label class="button button-secondary file-button">导入 JSON 备份<input type="file" accept="application/json,.json" @change="importJson"></label>
       </div>
@@ -396,13 +456,17 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
     <section v-if="signedIn" class="panel">
       <div class="panel-heading"><div><p class="eyebrow">REVISION CONTROL</p><h2>多设备同步</h2></div><span class="pill pill-green">乐观并发保护</span></div>
       <div class="sync-state"><div><span>当前已检查的云端 revision</span><strong>{{ remoteRevision === null ? '尚未读取' : remoteRevision }}</strong></div><div><span>云端更新时间</span><strong>{{ formatDate(remoteUpdatedAt) }}</strong></div></div>
-      <div class="button-row"><button class="button button-secondary" :disabled="busy" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || remoteRevision === null" @click="pushLocal">推送本地到云端</button><button class="button button-danger-ghost" :disabled="busy || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
-      <p class="small-note">不会自动双向覆盖。推送必须基于已读取 revision；发生冲突时拒绝写入。拉取会先把本地当前状态保存到恢复区。</p>
-      <p class="small-note">登录与数据隔离依赖 Supabase Auth、PostgreSQL RLS 和私有 Storage Bucket。Realtime 仅提示版本变化，不触发自动覆盖。</p>
+      <div class="button-row"><button class="button button-secondary" :disabled="busy" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || remoteRevision === null || syncState.remoteChanged || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="pushLocal">推送本地到云端</button><button class="button button-danger-ghost" :disabled="busy || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
+      <p class="muted">{{ syncState.message }}</p>
+      <p v-if="syncState.externalChange" class="inline-warning">检测到其他标签页或旧版工作台的数据更新。当前页面已暂停保存，先导入最新共享快照再继续。</p>
+      <p v-if="syncState.remoteChanged" class="inline-warning">云端 revision 已变化，之前读取的版本已失效。请重新读取并比较，系统不会自动覆盖。</p>
+      <p class="small-note">连接状态：{{ syncState.connection }}；最近检查：{{ formatDate(syncState.lastCheckedAt) }}。Realtime 断开时使用 20 秒只读 revision 轮询，并以指数退避重连。</p>
+      <p class="small-note">不会自动双向覆盖。推送必须基于已读取 revision，并会在网络暂时失败时进行有限重试；每次写入仍使用 revision compare-and-swap。拉取时再次验证本地指纹，并原子保存恢复快照。</p>
+      <p class="small-note">登录与数据隔离依赖 Supabase Auth、PostgreSQL RLS 和私有 Storage Bucket。Realtime 仅通知状态变化，不触发自动覆盖。</p>
     </section>
 
     <div v-if="notice" class="notice-panel" role="status">{{ notice }}</div>
     <div v-if="error" class="error-panel" role="alert">{{ error }}</div>
-    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点和完整 ZIP 备份/恢复。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
+    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点、完整 ZIP 备份/恢复及 Sync Coordinator。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
   </div>
 </template>

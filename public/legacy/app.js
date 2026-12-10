@@ -236,11 +236,13 @@ function hasActiveWorkspaceDraft(){
  const editable=Boolean(active&&(active.matches('input,textarea,select,[contenteditable="true"]')||active.closest('[data-rich-editor]')));
  return editable&&Boolean(active.closest('form[data-form]'));
 }
+let externalWorkspaceUpdatePending=false;
 function notifyEmbeddedSyncLocalSave(){
  try{if(window.EmbeddedSync&&typeof window.EmbeddedSync.onLocalSave==='function')window.EmbeddedSync.onLocalSave(state);}
  catch(error){console.warn('[ZhixingWorkspace] Local data was saved, but the sync notification failed.',error);}
 }
 function save(){
+ if(externalWorkspaceUpdatePending){showToast('检测到其他标签页或新版知行台已保存更新。为防止旧数据覆盖新数据，本次保存已阻止；请先导出未提交草稿，再刷新此页加载最新共享快照。');return false;}
  if(workspaceRecovery.active){showToast('本地数据处于恢复保护模式，已阻止保存，避免覆盖原始数据。请先导入有效备份或明确重置。');return false;}
  let serialized;
  try{serialized=JSON.stringify(state);}
@@ -1310,9 +1312,10 @@ function stopUsageMonitor() {
 function renderSettings(){
  const sync=window.EmbeddedSync;const ss=sync?sync.getStatus():{configured:false,sdkReady:false,user:null,mode:'unconfigured',message:'同步模块正在加载…',error:''};
  const cfg=sync?sync.getConfig():(window.EMBEDDED_LEARNING_SUPABASE_CONFIG||{url:'',publishableKey:''});
- const labels={unconfigured:'未配置','signed-out':'未登录',loading:'检查中',syncing:'同步中',linked:'云端已连接','needs-upload':'等待首次迁移','needs-restore':'等待恢复',conflict:'需要处理冲突',offline:'暂时离线',error:'连接异常','password-recovery':'设置新密码'};
- const stateTone=ss.mode==='linked'?'green':(['conflict','error','offline'].includes(ss.mode)?'rose':'amber');let cloudActions='';
- if(!ss.sdkReady)cloudActions=`<div class="sync-action-block"><p>Supabase 客户端脚本没有成功加载。知行台的本地功能仍然可用；请检查网络/CDN 访问后刷新页面。</p></div>`;
+ const labels={unconfigured:'未配置','signed-out':'未登录',loading:'检查中',syncing:'同步中',linked:'云端已连接','needs-upload':'等待首次迁移','needs-restore':'等待恢复',conflict:'需要处理冲突','external-change':'发现其他标签页更新',offline:'暂时离线',error:'连接异常','password-recovery':'设置新密码'};
+ const stateTone=ss.mode==='linked'?'green':(['conflict','external-change','error','offline'].includes(ss.mode)?'rose':'amber');let cloudActions='';
+ if(ss.mode==='external-change')cloudActions=`<div class="sync-action-block conflict-block"><strong>发现其他标签页更新</strong><p>本机存在未确认修改或编辑草稿，系统已暂停旧版保存和上传。请先使用导出备份保留需要的内容，再刷新此页加载最新共享快照；不会自动合并或覆盖。</p><button class="btn primary" data-action="sync-reload-workspace">${icon('refresh-cw',15)} 导出草稿后刷新本页</button><button class="btn" data-action="export-data">先导出当前内存快照</button></div>`;
+ else if(!ss.sdkReady)cloudActions=`<div class="sync-action-block"><p>Supabase 客户端脚本没有成功加载。知行台的本地功能仍然可用；请检查网络/CDN 访问后刷新页面。</p></div>`;
  else if(ss.mode==='password-recovery')cloudActions=`<form data-form="cloud-password-update" class="sync-auth-form"><p class="sync-help">已通过邮箱重置链接验证身份。请设置一个新密码。</p><div class="field-row"><div class="field"><label for="sync-new-password">新密码（至少 8 位）</label><input id="sync-new-password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="输入新密码" /></div><div class="field"><label for="sync-confirm-password">确认新密码</label><input id="sync-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="再次输入新密码" /></div></div><div class="sync-auth-actions"><button class="btn primary" type="submit">${icon('check',14)} 更新密码</button></div></form>`;
  else if(ss.user){
   if(ss.mode==='needs-upload')cloudActions=`<div class="sync-action-block"><p>云端尚无该账号的数据。这是首次迁移入口，不会自动覆盖云端内容。</p><button class="btn primary" data-action="sync-upload-local">${icon('upload',15)} 将此设备的数据迁移到云端</button><button class="btn" data-action="export-data">先导出本机备份</button></div>`;
@@ -2473,7 +2476,7 @@ document.addEventListener('click',function(e){
  if(a==='refresh-usage'){refreshSupabaseUsage(false);return;}
  if(a==='scan-storage'){scanStorageForCleanup();return;}
  if(a==='cleanup-storage'){cleanupStorageNow();return;}
- if(a&&a.startsWith('sync-')){const api=window.EmbeddedSync;if(!api){showToast('云同步模块尚未加载，请刷新页面后重试。');return;}const calls={'sync-sign-out':()=>api.signOut(),'sync-upload-local':()=>api.uploadLocal(),'sync-restore-cloud':()=>api.restoreCloud(),'sync-force-upload':()=>api.forceUploadLocal(),'sync-conflict-remote':()=>api.resolveConflict('remote'),'sync-conflict-local':()=>api.resolveConflict('local'),'sync-now':()=>api.syncNow(),'sync-reconnect':()=>api.reinitialise(),'sync-reset-password':()=>api.resetPassword(document.getElementById('sync-email')?.value||'')};const call=calls[a];if(call)Promise.resolve().then(call).then(()=>{if(ui.page==='settings')renderApp();}).catch(err=>{if(ui.page==='settings')renderApp();showToast('云同步操作失败：'+(err.message||err));});return;}
+ if(a&&a.startsWith('sync-')){const api=window.EmbeddedSync;if(!api){showToast('云同步模块尚未加载，请刷新页面后重试。');return;}const calls={'sync-sign-out':()=>api.signOut(),'sync-upload-local':()=>api.uploadLocal(),'sync-restore-cloud':()=>api.restoreCloud(),'sync-force-upload':()=>api.forceUploadLocal(),'sync-conflict-remote':()=>api.resolveConflict('remote'),'sync-conflict-local':()=>api.resolveConflict('local'),'sync-now':()=>api.syncNow(),'sync-reconnect':()=>api.reinitialise(),'sync-reset-password':()=>api.resetPassword(document.getElementById('sync-email')?.value||''),'sync-reload-workspace':()=>{if(confirm('请先确认已导出需要保留的本地草稿。刷新后将载入其他标签页保存的最新共享快照。继续刷新？'))window.location.reload();}};const call=calls[a];if(call)Promise.resolve().then(call).then(()=>{if(ui.page==='settings')renderApp();}).catch(err=>{if(ui.page==='settings')renderApp();showToast('云同步操作失败：'+(err.message||err));});return;}
  if(a==='close-modal'){ui.modal=null;ui.recordId=null;ui.resourceMode='view';ui.ledgerTransactionId=null;ui.ledgerPersonId=null;ui.ledgerItemId=null;ui.ledgerCategoryId=null;renderModalApp();return;}
  if(a==='new-ledger-expense'||a==='new-ledger-income'){ui.ledgerType=a==='new-ledger-income'?'income':'expense';ui.ledgerTransactionId=null;ui.modal='ledger-entry';renderModalApp();return;}
  if(a==='edit-ledger-entry'){ui.ledgerTransactionId=el.dataset.id;ui.ledgerType='expense';ui.modal='ledger-entry';renderModalApp();return;}
@@ -2615,6 +2618,8 @@ document.addEventListener('change',function(e){if(e.target.id==='recovery-import
 document.addEventListener('keydown',function(e){const editingTarget=e.target&&e.target.closest&&e.target.closest('input,textarea,select,[contenteditable="true"],[data-rich-editor]');if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='z'&&!e.shiftKey&&pendingDeleteUndos.length&&!editingTarget&&!ui.modal){e.preventDefault();undoLastDelete();return;}if(e.key==='Escape'&&ui.modal){if(hasPendingRichUpload(document.querySelector('#modal-root')||document)){e.preventDefault();showToast('图片或附件仍在读取/上传，请等待插入完成后再关闭编辑窗口。');return;}ui.modal=null;ui.recordId=null;renderModalApp();e.preventDefault();return;}if(e.key==='Escape'&&document.getElementById('sidebar')?.classList.contains('open')){setMobileNav(false);e.preventDefault();return;}if(e.key==='Tab'&&ui.modal){const dialog=document.querySelector('#modal-root [role="dialog"]');if(dialog){const items=Array.from(dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetWidth||el.offsetHeight||el.getClientRects().length);if(!items.length){e.preventDefault();dialog.focus();return;}const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();return;}if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();return;}}}if(e.key==='Tab'&&!ui.modal&&document.getElementById('sidebar')?.classList.contains('open')&&window.matchMedia('(max-width: 900px)').matches){const sidebar=document.getElementById('sidebar');const items=Array.from(sidebar.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetWidth||el.offsetHeight||el.getClientRects().length);if(items.length){const first=items[0],last=items[items.length-1];if(e.shiftKey&&(document.activeElement===first||!sidebar.contains(document.activeElement))){e.preventDefault();last.focus();return;}if(!e.shiftKey&&(document.activeElement===last||!sidebar.contains(document.activeElement))){e.preventDefault();first.focus();return;}}}if(e.key!=='Enter'&&e.key!==' ')return;const el=e.target.closest('[role="button"][tabindex="0"][data-action]');if(el&&e.target===el&&!el.matches('button,a,input,textarea,select')){e.preventDefault();el.click();return;}const resourceCard=e.target.closest('.resource-card[data-resource-id]');if(resourceCard&&e.target===resourceCard){e.preventDefault();ui.resourceId=resourceCard.dataset.resourceId;ui.resourceMode='view';ui.modal='resource-detail';renderModalApp();}});
 window.EmbeddedLearningApp={
  getState:()=>JSON.parse(JSON.stringify(state)),
+ hasExternalWorkspaceUpdatePending:()=>externalWorkspaceUpdatePending,
+ setExternalWorkspaceUpdatePending:value=>{externalWorkspaceUpdatePending=Boolean(value);},
  normalizeWorkspaceState:(incoming)=>normalizeWorkspaceState(incoming,true),
  getPendingUndoMediaReferences:()=>Array.from(new Set(pendingDeleteUndos.flatMap(entry=>Array.isArray(entry.mediaCandidates)?entry.mediaCandidates:[]))),
  getActiveEditorStorageMediaReferences:()=>{const refs=new Set();document.querySelectorAll('[data-rich-editor]').forEach(editor=>{collectWorkspaceStorageMediaReferences(editor.innerHTML,refs);const session=editor.closest('.rich-editor-shell')?._richMediaSession;session?.uploadedRefs?.forEach(reference=>refs.add(reference));});return Array.from(refs);},
@@ -2634,7 +2639,7 @@ window.EmbeddedLearningApp={
   const removedReferences=Array.from(previousReferences).filter(reference=>!nextReferences.has(reference));
   const preservedUi={...ui};const scrollX=window.scrollX,scrollY=window.scrollY;
   if(options.preserveUndo!==true)clearPendingDeleteUndo();
-  localStorage.setItem(STORAGE_KEY,JSON.stringify(normalized));state=normalized;ui=preservedUi;renderApp();
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(normalized));externalWorkspaceUpdatePending=false;state=normalized;ui=preservedUi;renderApp();
   requestAnimationFrame(()=>window.scrollTo({left:scrollX,top:scrollY,behavior:'auto'}));
   // Let sync-client update its linked revision/state before cloud cleanup reads
   // the remote workspace reference set. Cleanup is best-effort and independent.
@@ -2642,7 +2647,7 @@ window.EmbeddedLearningApp={
   return true;
  },
  notify:showToast,
- onSyncStatusChanged:(syncStatus)=>{if(syncStatus&&syncStatus.user)resolveRichStorageReferences(document);else clearResolvedRichStorageReferences();const line=document.querySelector('.cloud-sync-card .sync-status-panel strong');if(line)line.textContent=syncStatus.message||'同步状态已更新';const dot=document.querySelector('.cloud-sync-card .sync-status-dot');if(dot){dot.classList.toggle('is-online',syncStatus.mode==='linked');dot.classList.toggle('is-conflict',syncStatus.mode==='conflict');}const errorLine=document.querySelector('.cloud-sync-card .sync-status-panel .sync-error-text');if(errorLine&&syncStatus.error)errorLine.textContent=syncStatus.error;if(syncStatus.mode==='password-recovery'&&ui.page!=='settings'){ui.page='settings';renderApp();return;}const active=document.activeElement;const editing=active&&active.matches&&active.matches('input,textarea,select');if(ui.page==='settings'&&!editing)renderApp();}
+ onSyncStatusChanged:(syncStatus)=>{if(syncStatus&&syncStatus.user)resolveRichStorageReferences(document);else clearResolvedRichStorageReferences();const line=document.querySelector('.cloud-sync-card .sync-status-panel strong');if(line)line.textContent=syncStatus.message||'同步状态已更新';const dot=document.querySelector('.cloud-sync-card .sync-status-dot');if(dot){dot.classList.toggle('is-online',syncStatus.mode==='linked');dot.classList.toggle('is-conflict',syncStatus.mode==='conflict'||syncStatus.mode==='external-change');}const errorLine=document.querySelector('.cloud-sync-card .sync-status-panel .sync-error-text');if(errorLine&&syncStatus.error)errorLine.textContent=syncStatus.error;if(syncStatus.mode==='password-recovery'&&ui.page!=='settings'){ui.page='settings';renderApp();return;}const active=document.activeElement;const editing=active&&active.matches&&active.matches('input,textarea,select');if(ui.page==='settings'&&!editing)renderApp();}
 };
 // V20.11: rich-editor toolbars are compact from first render and remain in that mode.
 // Keeping one stable layout avoids scroll-state toggles, reflow and toolbar flicker.

@@ -68,6 +68,24 @@ export async function fetchRemoteWorkspace(): Promise<RemoteWorkspace | null> {
   };
 }
 
+/** Read only the remote revision metadata for the coordinator's polling fallback. */
+export async function fetchRemoteWorkspaceRevision(): Promise<{ revision: number; updated_at: string | null } | null> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const user = await getSignedInUser();
+  if (!user) throw new Error('请先登录 Supabase。');
+  const { data, error } = await client
+    .from(TABLE)
+    .select('revision,updated_at')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const revision = Number(data.revision);
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('云端 revision 元数据无效。');
+  return { revision, updated_at: data.updated_at || null };
+}
+
 /**
  * Revision compare-and-swap. This method never overwrites a remote version unless
  * the caller provides the exact revision it most recently reviewed.
@@ -114,7 +132,10 @@ export async function pushWorkspaceWithRevision(
   return { status: 'saved', revision: Number(data.revision), updatedAt: data.updated_at || now };
 }
 
-export async function subscribeToRemoteWorkspace(onChange: (revision: number) => void): Promise<() => Promise<void>> {
+export async function subscribeToRemoteWorkspace(
+  onChange: (revision: number, state?: WorkspaceV5 | null, updatedAt?: string | null) => void,
+  onStatus?: (status: string) => void,
+): Promise<() => Promise<void>> {
   const client = await getSupabaseClient();
   if (!client) throw new Error('尚未配置 Supabase。');
   const user = await getSignedInUser();
@@ -124,9 +145,23 @@ export async function subscribeToRemoteWorkspace(onChange: (revision: number) =>
     .on('postgres_changes', {
       event: '*', schema: 'public', table: TABLE, filter: `user_id=eq.${user.id}`,
     }, (payload: unknown) => {
-      const revision = Number((payload as { new?: { revision?: unknown } | null }).new?.revision);
-      if (Number.isFinite(revision) && revision > 0) onChange(revision);
+      const row = payload as {
+        eventType?: string;
+        new?: { revision?: unknown; state?: unknown; updated_at?: unknown } | null;
+      };
+      if (row.eventType === 'DELETE') {
+        onChange(0, null, null);
+        return;
+      }
+      const revision = Number(row.new?.revision);
+      if (Number.isSafeInteger(revision) && revision > 0) {
+        onChange(
+          revision,
+          row.new?.state && typeof row.new.state === 'object' ? row.new.state as WorkspaceV5 : null,
+          typeof row.new?.updated_at === 'string' ? row.new.updated_at : null,
+        );
+      }
     })
-    .subscribe();
+    .subscribe((status) => { onStatus?.(String(status)); });
   return async () => { await client.removeChannel(channel); };
 }

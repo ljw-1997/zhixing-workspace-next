@@ -290,7 +290,7 @@ function resetFilters() {
         </footer>
       </template>
 
-      <form v-else-if="isFormOpen" class="resources-form" @submit.prevent="saveResource">
+      <form v-else-if="isFormOpen" data-workspace-draft="true" class="resources-form" @submit.prevent="saveResource">
         <div class="field">
           <label for="resource-title">资源名称 *</label>
           <input id="resource-title" v-model="draft.title" autofocus required maxlength="140" autocomplete="off" placeholder="例如：项目规范与接口文档" />

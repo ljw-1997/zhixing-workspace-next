@@ -48,6 +48,7 @@
   let pendingPush = false;
   let passwordRecoveryMode = false;
   let applyingRemote = false;
+  let externalWorkspaceUpdatePending = false;
   let lastRemoteNoticeKey = '';
   let lastMediaSyncStats = { uploadedObjects: 0, reusedObjects: 0, uploadedBytes: 0, reusedBytes: 0 };
 
@@ -930,7 +931,7 @@
     toast('检测到同步冲突：请打开「设置与数据 → 云端同步」选择保留云端或本机版本。');
   }
   async function handleRemoteRow(rawRow) {
-    if (!user || status.mode === 'needs-upload' || status.mode === 'needs-restore' || status.mode === 'conflict') return;
+    if (!user || externalWorkspaceUpdatePending || status.mode === 'external-change' || status.mode === 'needs-upload' || status.mode === 'needs-restore' || status.mode === 'conflict') return;
     let row = normaliseCloudRow(rawRow);
     if (!row || row.revision <= status.revision) return;
     row = await migrateCloudRowMedia(row);
@@ -1468,6 +1469,7 @@
 
   async function syncNow() {
     if (!user) throw new Error('请先登录。');
+    if (externalWorkspaceUpdatePending || status.mode === 'external-change') throw new Error('检测到其他标签页保存了更新。请先导出当前草稿并刷新页面，加载最新共享快照。');
     if (status.mode === 'conflict') throw new Error('请先处理同步冲突。');
     if (status.mode === 'needs-upload') return uploadLocal();
     if (status.mode === 'needs-restore') return restoreCloud();
@@ -1478,6 +1480,7 @@
     if (status.mode === 'linked') toast('云端检查完成，当前已是最新版本。');
   }
   function onLocalSave() {
+    if (externalWorkspaceUpdatePending || status.mode === 'external-change') return;
     // Remote state application can trigger app-level persistence hooks in future
     // builds. Never classify that write as a new local edit or echo it to cloud.
     if (applyingRemote) return;
@@ -1488,6 +1491,90 @@
     setStatus('linked', '本机已保存，正在等待自动上传…');
     schedulePush();
   }
+  function setExternalWorkspacePending(message) {
+    externalWorkspaceUpdatePending = true;
+    const adapter = app();
+    if (adapter && typeof adapter.setExternalWorkspaceUpdatePending === 'function') {
+      adapter.setExternalWorkspaceUpdatePending(true);
+    }
+    clearTimers();
+    closeRealtime();
+    setStatus('external-change', message || '检测到其他标签页已更新共享工作区。为保护尚未提交的数据，旧版已暂停保存和上传。请先导出草稿，再刷新页面加载最新快照。');
+    toast('共享工作区已在其他标签页更新。请先导出当前未提交内容，再刷新页面。');
+  }
+
+  function handleExternalWorkspaceStorage(event) {
+    if (!event || event.key !== 'embedded-lab-workspace-v1') return;
+    const adapter = app();
+    if (!adapter || typeof adapter.getState !== 'function' || typeof adapter.normalizeWorkspaceState !== 'function'
+      || typeof adapter.applyRemoteState !== 'function') return;
+    if (event.newValue === null) {
+      setExternalWorkspacePending('共享本地工作区镜像已在另一个标签页移除。当前旧版页面已暂停保存，请先导出需要保留的数据并检查恢复区。');
+      return;
+    }
+
+    let incoming;
+    try {
+      incoming = adapter.normalizeWorkspaceState(JSON.parse(event.newValue));
+    } catch (error) {
+      setExternalWorkspacePending('另一个标签页写入的共享工作区无法通过严格校验。旧版页面已暂停保存和上传，请检查快照或恢复备份。');
+      return;
+    }
+
+    let local;
+    try { local = adapter.getState(); }
+    catch (error) {
+      setExternalWorkspacePending('无法安全比较旧版内存与共享快照。旧版页面已暂停保存，请导出草稿后刷新检查。');
+      return;
+    }
+    if (fingerprint(incoming) === fingerprint(local)) return;
+
+    let previousShared;
+    try {
+      if (event.oldValue === null) throw new Error('没有可比较的旧共享快照。');
+      previousShared = adapter.normalizeWorkspaceState(JSON.parse(event.oldValue));
+    } catch (error) {
+      setExternalWorkspacePending('共享快照缺少可验证的旧版本基线。为避免覆盖旧版内存数据，请先导出草稿并刷新页面。');
+      return;
+    }
+    if (fingerprint(previousShared) !== fingerprint(local)) {
+      setExternalWorkspacePending('检测到共享快照更新，但旧版内存中还有未写入该快照的本地修改。为防止丢失，系统已暂停保存和上传；请导出草稿后刷新。');
+      return;
+    }
+
+    const hasDraft = typeof adapter.hasActiveDraft === 'function' && adapter.hasActiveDraft();
+    const canAdopt = !externalWorkspaceUpdatePending
+      && !dirty
+      && !pushInFlight
+      && !inFlightUpload
+      && !hasDraft
+      && ['linked', 'signed-out', 'unconfigured'].includes(status.mode);
+
+    if (!canAdopt) {
+      setExternalWorkspacePending('检测到新版知行台或另一个标签页保存了新工作区，但本页存在未确认修改、编辑草稿或同步尚未就绪。为避免数据丢失，旧版已暂停保存与上传。请先导出草稿，再刷新页面加载最新共享快照。');
+      return;
+    }
+
+    try {
+      adapter.applyRemoteState(incoming);
+      externalWorkspaceUpdatePending = false;
+      if (typeof adapter.setExternalWorkspaceUpdatePending === 'function') {
+        adapter.setExternalWorkspaceUpdatePending(false);
+      }
+      if (user && status.mode === 'linked') {
+        // Reuse the original media-aware upload pipeline; never push the JSON
+        // snapshot through the newer media-incomplete sync service.
+        onLocalSave();
+      } else {
+        setStatus(status.mode, '已载入另一个标签页保存的本地共享快照。');
+      }
+    } catch (error) {
+      setExternalWorkspacePending('发现另一个标签页的新工作区，但当前页面无法安全载入（可能存在未保存草稿或恢复保护）。请导出草稿并刷新检查。');
+    }
+  }
+
+  window.addEventListener('storage', handleExternalWorkspaceStorage);
+
   async function initialiseFromConfig() {
     const cfg = readConfig();
     if (!cfg.url || !cfg.publishableKey) {
@@ -1509,7 +1596,7 @@
   }
 
   window.EmbeddedSync = {
-    getStatus: () => ({ ...status, user: status.user ? { ...status.user } : null, conflict: !!conflictRow }),
+    getStatus: () => ({ ...status, user: status.user ? { ...status.user } : null, conflict: !!conflictRow, externalWorkspaceUpdatePending }),
     getConfig: readConfig,
     configure,
     signIn,
