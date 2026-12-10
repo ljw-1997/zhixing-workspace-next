@@ -10,6 +10,7 @@ import {
   getStableLocalMediaId,
   isMediaUuid,
   normalizePrivateMediaMime,
+  isSupportedPrivateMediaMime,
   parsePrivateMediaReference,
 } from '../src/domain/media/private-media-utils.mjs';
 
@@ -48,6 +49,9 @@ test('MIME and extension normalization do not accept executable SVG images', () 
   assert.equal(getPrivateMediaExtension('image/jpeg', 'photo.jpeg'), 'jpeg');
   assert.equal(getPrivateMediaExtension('application/octet-stream', 'report.bin'), 'bin');
   assert.throws(() => normalizePrivateMediaMime('text/html'), /MIME/);
+  assert.equal(isSupportedPrivateMediaMime('image/svg+xml'), false);
+  assert.equal(isSupportedPrivateMediaMime('text/html'), false);
+  assert.equal(isSupportedPrivateMediaMime('application/pdf'), true);
 });
 
 test('single-object size validation enforces the existing 50 MiB Storage cap', () => {
