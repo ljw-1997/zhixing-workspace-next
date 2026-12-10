@@ -172,7 +172,8 @@ export async function downloadPrivateMediaObject(reference: string): Promise<Pri
   const { client, ownerId } = await getAuthenticatedStorageContext(parsed.ownerId);
   const { data, error } = await client.storage.from(PRIVATE_MEDIA_BUCKET).download(parsed.path);
   if (error) throw error;
-  if (!(data instanceof Blob) || data.size <= 0) throw new Error('Supabase Storage 未返回有效附件二进制。');
+  if (!(data instanceof Blob)) throw new Error('Supabase Storage 未返回有效附件二进制。');
+  assertPrivateMediaBlob(data);
   return {
     blob: data,
     name: parsed.objectName,
