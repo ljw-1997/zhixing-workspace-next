@@ -1,0 +1,1383 @@
+diff --git a/PHASE7-APPLY.md b/PHASE7-APPLY.md
+new file mode 100644
+index 0000000..25b16d8
+--- /dev/null
++++ b/PHASE7-APPLY.md
+@@ -0,0 +1,68 @@
++# 第七阶段集成说明：完整 ZIP 备份与恢复
++
++本包以 GitHub `main` 上第六阶段 `feat: add shared media repository inventory`（提交 `d5ffad6`）为基线。
++
++## 覆盖已有文件
++
++- `README.md`
++- `docs/ARCHITECTURE.md`
++- `index.html`
++- `src/infrastructure/db/workspaceRepository.ts`
++- `src/stores/workspace.ts`
++- `src/views/SettingsView.vue`
++
++## 新增文件
++
++- `PHASE7-APPLY.md`
++- `docs/PHASE7-BACKUP.md`
++- `src/domain/backup/workspace-backup-utils.mjs`
++- `src/domain/backup/workspace-backup-utils.d.mts`
++- `src/services/workspaceZipBackupService.ts`
++- `src/types/backup-archive.d.ts`
++- `tests/workspace-backup-utils.test.mjs`
++- `tests/workspace-backup-store-contract.test.mjs`
++- `tests/legacy-backup-archive.test.mjs`
++
++`public/legacy/backup-archive.js` 和 `public/legacy/backup-crc-worker.js` 已经存在于原工程；本阶段不会覆盖或删除这两个文件。`index.html` 现在会在 Vue 启动前加载 ZIP32 编解码器。新增 `tests/legacy-backup-archive.test.mjs` 会直接回归现有 ZIP32 实现。
++
++## 集成方法
++
++将 ZIP 解压到项目根目录，保持相对目录并允许覆盖同名文件。或使用 `zhixing-phase7-full-backup.patch`：
++
++```bash
++git apply --check zhixing-phase7-full-backup.patch
++git apply zhixing-phase7-full-backup.patch
++```
++
++ZIP 覆盖与 Git 补丁二选一，不要重复应用。
++
++## 验证命令
++
++要求 Node.js `>=22.12.0`：
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++通过后：
++
++```bash
++git status
++git add -A
++git commit -m "feat: migrate full ZIP backup and restore"
++git push origin main
++```
++
++随后确认 GitHub Actions 的 `Verify and deploy` 成功，再用测试工作区验证 ZIP 导入/导出。
++
++## 重要限制
++
++- 完整 ZIP 只打包正文媒体节点实际引用的文件；外部 HTTPS 图片/链接仍是外部链接，不下载第三方网站内容。
++- 导入会替换当前本地 Workspace V5；恢复前自动保存当前快照。云端工作区不会自动更新。
++- 已登录时附件暂存到当前用户私有 Supabase Storage；未登录时暂存到本地 IndexedDB。
++- 恢复遇到 fingerprint 冲突会停止，不覆盖另一标签页的较新工作区。
++- 不自动清理历史未引用媒体或云端孤儿对象。
+diff --git a/README.md b/README.md
+index feeaf61..a866710 100644
+--- a/README.md
++++ b/README.md
+@@ -25,16 +25,16 @@
+ - 记账：交易新增/编辑/删除，记账人、事项模板和收支类别管理；支持月份/季度/全部时间、收支类型、记账人筛选，以及类别分布、人员贡献和近六个月趋势。
+ - 资源收藏：新增、编辑、删除与详情查看；支持安全打开外部链接、重复 URL 拦截、全文检索、分类/标签筛选和 10 秒删除撤销。
+ - 知识库：知识卡片新增、编辑、分组筛选、全文搜索、详情阅读和 10 秒删除撤销；Tiptap 富文本保留旧版字体/字号/颜色/高亮/对齐/缩进/列表/链接/表格工具，并支持图片和附件稳定引用。
+-- 媒体仓库：通过强类型适配器复用旧版 IndexedDB 媒体数据库；设置页可只读盘点本地附件、工作区/撤销队列/跨标签页引用及缺失媒体，不自动删除文件。
++- 媒体仓库：通过强类型适配器复用旧版 IndexedDB 媒体数据库；设置页可只读盘点本地附件、工作区/撤销队列/跨标签页引用及缺失媒体。
++- 完整 ZIP 备份与恢复：兼容 V21.2.10 ZIP32 无压缩格式，校验 CRC32、路径、manifest、媒体引用和单文件/总量上限；导入时先暂存附件，再通过 IndexedDB fingerprint 并发检查原子替换工作区，并保存恢复快照。
+ - 本地数据通过 Dexie 事务写入，Schema v5 严格校验；资源、日常记录和记账均使用统一的 IndexedDB 事务写入边界。
+ - 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
+ 
+ ### 仍由旧版完整模块承接
+ 
+-- 完整 ZIP 媒体备份/恢复、历史附件迁移与回收重试、高级同步管理。
+-- 已保存附件的自动垃圾回收与 Supabase Storage 孤儿对象清理仍未迁移；本阶段的媒体盘点是只读诊断。
++- 历史媒体对象的全面垃圾回收、Supabase Storage 孤儿对象清理/重试与高级同步协调。媒体资产盘点仍是只读诊断，不会自动删除对象。
+ 
+-旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。尚未迁移的 ZIP 备份/恢复、历史附件清理和高级数据管理功能仍由旧版入口承接。
++旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。ZIP 读写继续复用 `public/legacy/backup-archive.js` 中已经过回归验证的无压缩 ZIP32 编解码器；历史媒体自动回收和高级数据管理仍由旧版入口承接。
+ 
+ 迁移记录：
+ - [阶段状态](docs/PHASE1-STATUS.md)
+@@ -43,6 +43,7 @@
+ - [资源收藏迁移说明](docs/PHASE4-RESOURCES.md)
+ - [知识库迁移说明](docs/PHASE5-KNOWLEDGE.md)
+ - [媒体仓库与盘点说明](docs/PHASE6-MEDIA.md)
++- [完整 ZIP 备份与恢复说明](docs/PHASE7-BACKUP.md)
+ 
+ ## 本地运行与检查
+ 
+@@ -86,7 +87,7 @@ Pages 仓库：<https://github.com/ljw-1997/zhixing-workspace-next>。
+ 1. 工作区继续兼容 V21.2.10 Schema v5；记账金额沿用整数分。
+ 2. 旧 localStorage 数据首次迁移前严格校验；损坏内容进入恢复保护，不覆盖。
+ 3. 全量替换本地工作区前自动保存恢复快照。
+-4. 普通 JSON 备份不包含媒体二进制；完整媒体备份由 ZIP 管线承接。
++4. 普通 JSON 备份不包含媒体二进制；完整 ZIP 备份同时包含工作区快照与被引用媒体的二进制。
+ 5. 云端推送使用 revision compare-and-swap，冲突不自动覆盖。
+ 6. 浏览器只使用 Supabase Publishable / anon key。
+ 7. 用户工作区和媒体对象由 RLS / Storage policy 隔离，媒体 Bucket 保持私有。
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 1973c2e..1cf70c7 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -16,6 +16,10 @@ Vue Views
+        │    ├─ typed legacy IndexedDB adapter
+        │    ├─ stable local / private Storage references
+        │    └─ reference inventory and leases
++       ├─ Full Backup Service
++       │    ├─ V21.2.10 ZIP32 manifest compatibility
++       │    ├─ CRC32 / path / size / reference validation
++       │    └─ staged media restore + fingerprint-guarded workspace replace
+        └─ Supabase Workspace Service
+             ├─ Auth
+             ├─ revision compare-and-swap
+@@ -43,23 +47,25 @@ Vue Views
+ - 非法 JSON 或 Schema 错误：原始字符串写入 Recovery 表，界面进入恢复提示。
+ - 显式导入旧版快照：先对当前 Dexie 状态建立恢复快照，再应用旧版数据。
+ - 显式导入 JSON：检查文件大小、校验 Schema、先创建恢复快照再写入。
++- 显式导出完整 ZIP：固定一份 Workspace V5 快照，解析知识卡片媒体节点，读取本地 IndexedDB Blob 或当前用户拥有的私有 Storage 对象，写入兼容 V21.2.10 的 `manifest.json` 和 `media/` 文件。
++- 显式导入完整 ZIP：复用旧版无压缩 ZIP32 读取器校验中央目录、CRC32、路径边界与条目布局；严格核对 manifest 与实际媒体引用。恢复媒体先进入本地 IndexedDB 或当前 Supabase 用户的私有 Bucket，随后以预先检查的 Workspace fingerprint 做原子替换；替换和 Recovery 快照在同一 IndexedDB 事务中提交。失败时只回收本次新建的暂存对象，不删除去重命中的既有媒体。
+ - 显式拉取云端：先读取远端，再经用户确认，以本地快照保护后替换。
+ - 显式推送云端：必须读取已检查的 `revision`；更新时 `WHERE user_id = 当前用户 AND revision = expectedRevision`。如果 Realtime 收到更新事件，已检查的 revision 失效，需要重新读取。
+ - 新 Vue 同步服务在发现 `indexeddb-media://`、`data:` 或 `blob:` 本地/内嵌媒体引用时拒绝推送，因为它当前只同步 JSON、不负责上传媒体二进制；必须先通过旧版完整工作台同步附件，再拉取转换后的云端快照。
+ 
+ ## 四、为什么保留旧版运行时
+ 
+-旧版富文本、媒体去重、附件生命周期、ZIP32 备份/恢复和同步重试有较多边界行为。阶段一直接保留完整旧版运行文件作为兼容模块，使用户在新界面迁移期间仍能完成全部既有操作。新旧应用运行在同一 origin 下，共享 localStorage、IndexedDB 和 Supabase auth session；新设置页保存 Supabase 配置时会同步写入旧版配置键。
++旧版富文本编辑器、媒体去重、附件生命周期和同步重试仍有较多边界行为，因此完整旧版运行文件继续作为兼容模块保留。新版 ZIP 备份/恢复界面已迁移到 Vue，但复用 `public/legacy/backup-archive.js` 中经过回归验证的 ZIP32 编解码器，避免引入第二套归档实现。新旧应用运行在同一 origin 下，共享 localStorage、IndexedDB 和 Supabase auth session；新设置页保存 Supabase 配置时会同步写入旧版配置键。
+ 
+ ## 五、下一阶段迁移次序
+ 
+ 1. 领域命令层与表单校验：记录、资源、记账 CRUD。
+ 2. Tiptap 编辑器：实现当前旧版工具矩阵的逐项 parity test，再切换笔记编辑入口。
+ 3. Media Repository：先建立共享 IndexedDB 媒体库的强类型适配器与只读引用盘点；已完成第一步。下一步再迁移 ZIP 备份/恢复与完整引用回收。
+-4. ZIP 备份：将现有 ZIP 读写实现封装成 service，再迁移 UI；在完整校验前不替换旧实现。
++4. ZIP 备份：复用既有 ZIP32 编解码器，将清单、媒体引用、暂存恢复和并发保护迁移到 Vue 设置页；已完成。历史媒体自动垃圾回收仍未迁移。
+ 5. Sync Coordinator：统一旧版/新组件写入通知，保持单向快照、revision CAS、草稿冲突保护和重试退避。
+ 6. 逐模块切换新入口；每个模块需通过原版对照测试和 Playwright e2e 后才移除旧入口。
+ 
+ ## 六、目前没有宣称完成的事项
+ 
+-新架构已迁移日常记录、记账、资源收藏、知识库和共享媒体库的第一阶段盘点；完整 ZIP 备份/恢复、历史媒体自动回收、Supabase Storage 孤儿对象清理与高级同步协调仍由 `public/legacy/` 承接。媒体盘点当前为只读，不会将“未发现引用”自动解释为可安全删除。
++新架构已迁移日常记录、记账、资源收藏、知识库、共享媒体库盘点和完整 ZIP 备份/恢复。历史媒体自动回收、Supabase Storage 孤儿对象清理与高级同步协调仍由 `public/legacy/` 承接。媒体盘点仍为只读，不会将“未发现引用”自动解释为可安全删除。
+diff --git a/docs/PHASE7-BACKUP.md b/docs/PHASE7-BACKUP.md
+new file mode 100644
+index 0000000..dd31ba2
+--- /dev/null
++++ b/docs/PHASE7-BACKUP.md
+@@ -0,0 +1,57 @@
++# 第七阶段：完整 ZIP 备份与恢复
++
++## 目标与兼容边界
++
++新版设置页现在提供完整 ZIP 备份与恢复。归档格式保持 V21.2.10 的 `zhixing-workspace-full-backup` / formatVersion 1 / Workspace V5 契约；ZIP 读写复用 `public/legacy/backup-archive.js`，不引入新的 ZIP 依赖，也不改变旧版归档编码方式。
++
++ZIP 为 ZIP32、无压缩（method 0）、UTF-8 文件名，包含：
++
++- `manifest.json`：应用标识、格式版本、Workspace V5 state、媒体清单、导出时间与导出器版本。
++- `media/000001.ext` 等：被知识卡片图片节点或可下载附件节点引用的二进制对象。
++
++## 导出行为
++
++- 固定规范化后的 Workspace V5 快照，并记录其 fingerprint。
++- 只收集知识卡片富文本中的稳定本地/云端媒体引用，以及兼容旧数据的安全 Base64 data URL；普通外链图片和超链接不打包。
++- 本地 `indexeddb-media://` 从共享旧版 IndexedDB 媒体库读取 Blob。
++- 云端 `supabase-storage://` 必须由原媒体所有者登录后，从 private `knowledge-media` Bucket 下载；不生成公开 URL，也不使用 service_role。
++- 备份生成结束前再次检查 IndexedDB fingerprint；如期间数据发生变化，则中止导出。
++
++## 恢复与事务边界
++
++1. 使用原 ZIP32 读取器检查 EOCD、中央目录、UTF-8、无压缩条目、本地头与中央目录一致性、文件偏移重叠及 CRC32。
++2. 验证 manifest app/format/version、Workspace Schema V5、媒体引用闭合集、路径、重复项、文件长度和附件数量/大小上限。
++3. 新版导出 manifest 具有 `exporterVersion`，要求媒体清单与正文实际引用精确一致。较早的 V21.2.10 归档没有 exporterVersion，允许忽略历史误计但未被真实媒体节点引用的条目；缺失真实引用仍拒绝恢复。
++4. 先把媒体暂存到当前登录用户私有 Storage（已登录）或共享本地 IndexedDB（未登录），并建立旧引用到新引用的映射。
++5. 暂存全部完成后再改写笔记 HTML 中的引用；不重新序列化富文本 DOM。
++6. 用导入前的 fingerprint 在 Dexie read/write transaction 内进行 compare-and-swap；当前状态未变化才会保存恢复快照并替换 Workspace。
++7. 若任何步骤失败，只尝试清理本次新创建的媒体；去重命中的既有对象不删除。恢复快照和工作区替换在同一 IndexedDB 事务内提交。
++
++恢复不会自动推送 Supabase 工作区。云端 revision 未重新读取和比较前，不会执行云端覆盖。登录时，归档附件上传到当前用户私有 Bucket；未登录时保存在本机 IndexedDB。旧 ZIP 里的云端媒体如不属于当前登录用户，导出会拒绝继续。
++
++## 安全上限
++
++- ZIP 归档最大 512 MiB。
++- 单个附件最大 50 MiB。
++- 媒体条目最多 9,999 项。
++- manifest 最大 128 MiB。
++- 仅接受 `media/` 下的归档附件路径；拒绝绝对路径、反斜线、`.` / `..` 段和重复路径。
++- 不支持跨磁盘 ZIP、压缩 method、额外字段或未声明的额外条目。
++
++## 保留的旧版边界
++
++- 原始 `public/legacy/backup-archive.js` 保留不变，并继续给 V21.2.10 入口使用。
++- 旧版完整工作台仍可作为备用 ZIP 入口，且继续共用同一 ZIP32 编解码器。
++- 本阶段没有迁移历史媒体自动垃圾回收、Storage 孤儿对象清理/重试及高级同步协调；媒体资产盘点仍是只读诊断。
++
++## 本地验证
++
++```bash
++npm ci
++npm run typecheck
++npm test
++npm run test:legacy
++npm run build
++```
++
++必须检查旧版 306 项回归，以及新增 ZIP manifest/安全测试。部署后，建议在测试工作区分别验证本地附件 ZIP 导出/恢复、Supabase 私有附件 ZIP 导出/恢复、旧版 ZIP 导入、CRC 错误拒绝、路径穿越拒绝和恢复期间并发修改拒绝。
+diff --git a/index.html b/index.html
+index 6620664..7cba4b4 100644
+--- a/index.html
++++ b/index.html
+@@ -10,6 +10,7 @@
+   <body>
+     <div id="app"></div>
+     <script src="./legacy/media-store.js?v=21.2.10"></script>
++    <script src="./legacy/backup-archive.js?v=21.2.10"></script>
+     <script type="module" src="/src/main.ts"></script>
+   </body>
+ </html>
+diff --git a/src/domain/backup/workspace-backup-utils.d.mts b/src/domain/backup/workspace-backup-utils.d.mts
+new file mode 100644
+index 0000000..948a19d
+--- /dev/null
++++ b/src/domain/backup/workspace-backup-utils.d.mts
+@@ -0,0 +1,39 @@
++export const FULL_BACKUP_FORMAT: 'zhixing-workspace-full-backup';
++export const FULL_BACKUP_FORMAT_VERSION: 1;
++export const MAX_FULL_BACKUP_BYTES: number;
++export const MAX_BACKUP_MEDIA_BYTES: number;
++export const MAX_BACKUP_MEDIA_ITEMS: number;
++export const MAX_BACKUP_MANIFEST_BYTES: number;
++
++export interface FullBackupManifestEntry {
++  reference: string;
++  archivePath: string;
++  name: string;
++  type: string;
++  size: number;
++}
++
++export interface ValidatedFullBackupEntry extends FullBackupManifestEntry {
++  blob: Blob;
++  restore: boolean;
++}
++
++export interface FullBackupValidationResult {
++  entries: ValidatedFullBackupEntry[];
++  totalBytes: number;
++  restoreCount: number;
++  skippedUnreferencedCount: number;
++  strictMediaManifest: boolean;
++}
++
++export function collectWorkspaceBackupMediaReferences(workspace: unknown): string[];
++export function validateFullBackupManifest(
++  manifest: unknown,
++  files: Map<string, Blob>,
++  expectedReferences: string[],
++): FullBackupValidationResult;
++export function rewriteWorkspaceBackupMediaReferences<T extends { notes: Array<{ content: string; [key: string]: unknown }> }>(
++  workspace: T,
++  referenceMap: Map<string, string>,
++): T;
++export function safeBackupFileName(value: unknown, fallback?: string): string;
+diff --git a/src/domain/backup/workspace-backup-utils.mjs b/src/domain/backup/workspace-backup-utils.mjs
+new file mode 100644
+index 0000000..fec2f35
+--- /dev/null
++++ b/src/domain/backup/workspace-backup-utils.mjs
+@@ -0,0 +1,222 @@
++import { isKnowledgeMediaReference } from '../knowledge/knowledge-utils.mjs';
++
++export const FULL_BACKUP_FORMAT = 'zhixing-workspace-full-backup';
++export const FULL_BACKUP_FORMAT_VERSION = 1;
++export const MAX_FULL_BACKUP_BYTES = 512 * 1024 * 1024;
++export const MAX_BACKUP_MEDIA_BYTES = 50 * 1024 * 1024;
++export const MAX_BACKUP_MEDIA_ITEMS = 9999;
++export const MAX_BACKUP_MANIFEST_BYTES = 128 * 1024 * 1024;
++
++const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
++const LOCAL_MEDIA = new RegExp(`^indexeddb-media://${UUID}$`, 'i');
++const CLOUD_MEDIA = new RegExp(`^supabase-storage://knowledge-media/${UUID}/[a-z0-9][a-z0-9._-]{0,159}$`, 'i');
++const DATA_MEDIA = /^data:(image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+)|text\/(?:plain|csv|markdown));base64,([a-z0-9+/]+={0,2})$/i;
++
++function isPlainObject(value) {
++  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
++  const prototype = Object.getPrototypeOf(value);
++  return prototype === Object.prototype || prototype === null;
++}
++
++function parseAttributes(markup) {
++  const attributes = Object.create(null);
++  const pattern = /([a-zA-Z_:][a-zA-Z0-9:._-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
++  for (const match of markup.matchAll(pattern)) {
++    attributes[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? '';
++  }
++  return attributes;
++}
++
++function validateMediaReference(reference) {
++  if (isKnowledgeMediaReference(reference)) return true;
++  if (DATA_MEDIA.test(reference)) return true;
++  if (/^(?:indexeddb-media|supabase-storage|data|blob):/i.test(reference)) {
++    throw new Error(`备份包含无效或不稳定的媒体引用：${reference.slice(0, 100)}`);
++  }
++  return false;
++}
++
++/**
++ * Collect only binary-media nodes from KnowledgeNote HTML. Ordinary links and
++ * external HTTPS images are references to remote content, not files owned by
++ * the workspace, and therefore are not embedded into the ZIP package.
++ */
++export function collectWorkspaceBackupMediaReferences(workspace) {
++  if (!workspace || typeof workspace !== 'object' || !Array.isArray(workspace.notes)) {
++    throw new Error('完整备份工作区缺少有效的知识卡片列表。');
++  }
++  const references = new Set();
++  for (const note of workspace.notes) {
++    if (!note || typeof note !== 'object' || typeof note.content !== 'string') {
++      throw new Error('知识卡片结构异常，无法安全收集附件引用。');
++    }
++    const content = note.content;
++    const tagPattern = /<(img|a)\b[^>]*>/gi;
++    for (const match of content.matchAll(tagPattern)) {
++      const tag = match[1].toLowerCase();
++      const attributes = parseAttributes(match[0]);
++      if (tag === 'a') {
++        const classes = String(attributes.class || '').split(/\s+/);
++        if (!classes.includes('rich-attachment') || !Object.hasOwn(attributes, 'download')) continue;
++      }
++      const reference = String(
++        attributes['data-media-ref']
++        || attributes['data-storage-ref']
++        || (tag === 'img' ? attributes.src : attributes.href)
++        || '',
++      ).trim();
++      if (reference && validateMediaReference(reference)) references.add(reference);
++    }
++  }
++  if (references.size > MAX_BACKUP_MEDIA_ITEMS) {
++    throw new Error(`附件数量超过完整备份安全上限 ${MAX_BACKUP_MEDIA_ITEMS}。`);
++  }
++  return [...references];
++}
++
++function safeArchivePath(value) {
++  if (typeof value !== 'string' || !value || value.includes('\\') || value.startsWith('/') || /^[a-z]:/i.test(value)) {
++    throw new Error('备份包包含不安全的文件路径。');
++  }
++  const segments = value.split('/');
++  if (segments.some((part) => !part || part === '.' || part === '..' || /[\u0000-\u001f\u007f]/.test(part))) {
++    throw new Error('备份包包含不安全的文件路径。');
++  }
++  if (segments.length !== 2 || segments[0] !== 'media') {
++    throw new Error('备份附件必须位于 media/ 目录下。');
++  }
++  if (!/^[a-z0-9][a-z0-9._-]{0,100}$/i.test(segments[1])) {
++    throw new Error('备份附件文件名格式无效。');
++  }
++  return value;
++}
++
++/**
++ * Validate the ZIP manifest against the archive entry map and the actual media
++ * references in the V5 workspace. Legacy archives without exporterVersion may
++ * contain old false-positive media entries; these are validated but not restored.
++ */
++export function validateFullBackupManifest(manifest, files, expectedReferences) {
++  if (!isPlainObject(manifest)
++    || manifest.app !== 'zhixing-workspace'
++    || manifest.format !== FULL_BACKUP_FORMAT
++    || manifest.formatVersion !== FULL_BACKUP_FORMAT_VERSION
++    || manifest.workspaceVersion !== 5
++    || !isPlainObject(manifest.state)
++    || !Array.isArray(manifest.media)) {
++    throw new Error('不支持的知行台完整备份格式或 Workspace 版本。');
++  }
++  if (!(files instanceof Map) || !files.has('manifest.json')) {
++    throw new Error('完整备份缺少 manifest.json 或 ZIP 条目映射无效。');
++  }
++  const manifestBlob = files.get('manifest.json');
++  if (!manifestBlob || !Number.isFinite(Number(manifestBlob.size)) || manifestBlob.size > MAX_BACKUP_MANIFEST_BYTES) {
++    throw new Error('完整备份清单超过安全上限或无法读取。');
++  }
++  if (manifest.media.length > MAX_BACKUP_MEDIA_ITEMS) {
++    throw new Error(`备份附件数量超过安全上限 ${MAX_BACKUP_MEDIA_ITEMS}。`);
++  }
++  const expected = new Set(Array.isArray(expectedReferences) ? expectedReferences : []);
++  if (expected.size > MAX_BACKUP_MEDIA_ITEMS) throw new Error('工作区引用的附件数量超过安全上限。');
++  const seenReferences = new Set();
++  const seenPaths = new Set(['manifest.json']);
++  const entries = [];
++  let totalBytes = 0;
++  const strictMediaManifest = typeof manifest.exporterVersion === 'string' && manifest.exporterVersion.trim().length > 0;
++
++  for (const rawEntry of manifest.media) {
++    if (!isPlainObject(rawEntry)
++      || typeof rawEntry.reference !== 'string'
++      || !rawEntry.reference
++      || rawEntry.reference.length > MAX_BACKUP_MANIFEST_BYTES
++      || typeof rawEntry.archivePath !== 'string') {
++      throw new Error('备份清单中的附件记录无效。');
++    }
++    if (seenReferences.has(rawEntry.reference)) throw new Error('备份清单包含重复媒体引用。');
++    seenReferences.add(rawEntry.reference);
++    const referenced = expected.has(rawEntry.reference);
++    // Early V21.2.10 archives may have collected false-positive strings from
++    // ordinary workspace fields. Preserve their compatibility only when the
++    // entry is not referenced by a real image/attachment node; referenced
++    // entries must always use a supported stable media URI.
++    if (referenced && !validateMediaReference(rawEntry.reference)) {
++      throw new Error('备份清单包含不支持的媒体引用协议。');
++    }
++    if (!referenced && strictMediaManifest && !validateMediaReference(rawEntry.reference)) {
++      throw new Error('新版备份清单包含不支持的媒体引用协议。');
++    }
++
++    const archivePath = safeArchivePath(rawEntry.archivePath);
++    if (seenPaths.has(archivePath)) throw new Error('备份清单包含重复文件路径。');
++    seenPaths.add(archivePath);
++    const blob = files.get(archivePath);
++    if (!blob || !Number.isSafeInteger(Number(rawEntry.size)) || Number(rawEntry.size) !== Number(blob.size)) {
++      throw new Error(`附件大小与清单不一致：${String(rawEntry.name || archivePath)}`);
++    }
++    if (blob.size <= 0 || blob.size > MAX_BACKUP_MEDIA_BYTES) {
++      throw new Error(`附件超过单文件 50 MiB 上限或内容为空：${String(rawEntry.name || archivePath)}`);
++    }
++    if (typeof rawEntry.type !== 'string' || rawEntry.type.length > 160 || /[\u0000-\u001f\u007f]/.test(rawEntry.type)) {
++      throw new Error('备份附件 MIME 类型无效。');
++    }
++    if (typeof rawEntry.name !== 'string' || rawEntry.name.length > 180 || /[\u0000-\u001f\u007f]/.test(rawEntry.name)) {
++      throw new Error('备份附件文件名无效。');
++    }
++    totalBytes += blob.size;
++    if (totalBytes > MAX_FULL_BACKUP_BYTES) throw new Error('备份附件总量超过 512 MiB 安全上限。');
++    if (!referenced && strictMediaManifest) {
++      throw new Error('新版备份清单包含未被知识卡片媒体节点引用的对象，已拒绝导入。');
++    }
++    entries.push({
++      reference: rawEntry.reference,
++      archivePath,
++      name: rawEntry.name,
++      type: rawEntry.type,
++      size: blob.size,
++      blob,
++      restore: referenced,
++    });
++  }
++
++  for (const reference of expected) {
++    if (!seenReferences.has(reference)) {
++      throw new Error(`备份清单缺少工作区引用的附件：${reference.slice(0, 100)}`);
++    }
++  }
++  if (seenPaths.size !== files.size) throw new Error('ZIP 包含未在 manifest.json 中声明的额外文件。');
++
++  return {
++    entries,
++    totalBytes,
++    restoreCount: entries.filter((entry) => entry.restore).length,
++    skippedUnreferencedCount: entries.filter((entry) => !entry.restore).length,
++    strictMediaManifest,
++  };
++}
++
++/** Replace stable media URI strings in note HTML without reserializing rich HTML. */
++export function rewriteWorkspaceBackupMediaReferences(workspace, referenceMap) {
++  if (!workspace || typeof workspace !== 'object' || !Array.isArray(workspace.notes)) {
++    throw new Error('待恢复工作区结构无效。');
++  }
++  const output = JSON.parse(JSON.stringify(workspace));
++  output.notes = output.notes.map((note) => {
++    if (!note || typeof note !== 'object' || typeof note.content !== 'string') {
++      throw new Error('待恢复知识卡片正文格式无效。');
++    }
++    let content = note.content;
++    for (const [oldReference, newReference] of referenceMap) {
++      if (typeof oldReference !== 'string' || typeof newReference !== 'string' || !validateMediaReference(oldReference) || !isKnowledgeMediaReference(newReference)) {
++        throw new Error('媒体引用映射包含无效地址。');
++      }
++      content = content.split(oldReference).join(newReference);
++    }
++    return { ...note, content };
++  });
++  return output;
++}
++
++export function safeBackupFileName(value, fallback = 'attachment.bin') {
++  const name = String(value || fallback).replace(/[\\/:*?"<>|]/g, '_').replace(/[\u0000-\u001f\u007f]/g, '_').slice(0, 180).trim();
++  return name || fallback;
++}
+diff --git a/src/infrastructure/db/workspaceRepository.ts b/src/infrastructure/db/workspaceRepository.ts
+index 1627446..78532e8 100644
+--- a/src/infrastructure/db/workspaceRepository.ts
++++ b/src/infrastructure/db/workspaceRepository.ts
+@@ -6,7 +6,7 @@ export interface WorkspaceRow {
+   id: 'active';
+   schemaVersion: 5;
+   state: WorkspaceV5;
+-  source: 'legacy-localStorage' | 'json-import' | 'fresh' | 'remote-pull';
++  source: 'legacy-localStorage' | 'json-import' | 'zip-import' | 'fresh' | 'remote-pull';
+   fingerprint: string;
+   updatedAt: string;
+ }
+@@ -74,6 +74,51 @@ export async function mutateWorkspace<T>(
+   });
+ }
+ 
++/**
++ * Replace the whole workspace only when the exact snapshot reviewed by the user
++ * is still current. The recovery snapshot and replacement are committed atomically.
++ * beforeCommit is synchronous so callers can check the legacy localStorage mirror
++ * while the IndexedDB read/write transaction is still active.
++ */
++export async function replaceWorkspaceIfFingerprint(
++  state: WorkspaceV5,
++  source: WorkspaceRow['source'],
++  expectedFingerprint: string | null,
++  recoveryReason: string,
++  beforeCommit?: () => void,
++): Promise<WorkspaceRow> {
++  const validated = normalizeWorkspace(state, { strict: true });
++  const now = new Date().toISOString();
++  const next: WorkspaceRow = {
++    id: 'active',
++    schemaVersion: 5,
++    state: validated,
++    source,
++    fingerprint: workspaceFingerprint(validated),
++    updatedAt: now,
++  };
++
++  return database.transaction('rw', database.workspaces, database.recovery, async () => {
++    const current = await database.workspaces.get('active');
++    const matchesBaseline = expectedFingerprint === null ? !current : Boolean(current && current.fingerprint === expectedFingerprint);
++    if (!matchesBaseline) {
++      throw new Error('准备恢复期间本地工作区已被其他标签页或设备修改。为避免覆盖新数据，恢复已取消；请重新读取工作区后再次选择备份。');
++    }
++    beforeCommit?.();
++    if (current) {
++      await database.recovery.add({
++        id: `snapshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
++        reason: recoveryReason,
++        source: current.source,
++        raw: JSON.stringify(current.state),
++        createdAt: now,
++      });
++    }
++    await database.workspaces.put(next);
++    return next;
++  });
++}
++
+ export async function saveWorkspace(
+   state: WorkspaceV5,
+   source: WorkspaceRow['source'],
+diff --git a/src/services/workspaceZipBackupService.ts b/src/services/workspaceZipBackupService.ts
+new file mode 100644
+index 0000000..b36cdec
+--- /dev/null
++++ b/src/services/workspaceZipBackupService.ts
+@@ -0,0 +1,295 @@
++import type { WorkspaceV5 } from '../domain/workspace/types';
++import {
++  collectWorkspaceBackupMediaReferences,
++  MAX_BACKUP_MEDIA_BYTES,
++  MAX_BACKUP_MEDIA_ITEMS,
++  MAX_FULL_BACKUP_BYTES,
++  rewriteWorkspaceBackupMediaReferences,
++  safeBackupFileName,
++  validateFullBackupManifest,
++} from '../domain/backup/workspace-backup-utils.mjs';
++import { isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
++import { normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
++import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
++import { getSupabaseClient } from '../infrastructure/supabase/client';
++import {
++  discardKnowledgeMediaReferences,
++  leaseKnowledgeMediaReferences,
++  releaseKnowledgeMediaLeases,
++  uploadKnowledgeMedia,
++} from './knowledgeMediaRepository';
++
++const CLOUD_REFERENCE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
++const DATA_REFERENCE = /^data:(image\/(?:png|jpeg|gif|webp|avif|bmp)|application\/(?:pdf|zip|x-zip-compressed|x-zip|gzip|octet-stream|json|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[a-z0-9.+-]+)|text\/(?:plain|csv|markdown));base64,([a-z0-9+/]+={0,2})$/i;
++const MIME_EXTENSIONS: Record<string, string> = {
++  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
++  'image/avif': 'avif', 'image/bmp': 'bmp', 'application/pdf': 'pdf',
++  'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/x-zip': 'zip',
++  'application/gzip': 'gz', 'application/octet-stream': 'bin', 'application/json': 'json',
++  'text/plain': 'txt', 'text/csv': 'csv', 'text/markdown': 'md',
++  'application/msword': 'doc', 'application/vnd.ms-excel': 'xls',
++  'application/vnd.ms-powerpoint': 'ppt',
++  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
++  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
++  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
++};
++
++export interface BackupProgress {
++  phase: 'reading' | 'collecting' | 'packing' | 'staging' | 'validating' | 'committing';
++  completed: number;
++  total: number;
++  message: string;
++}
++
++export interface WorkspaceZipRestoreResult {
++  mediaCount: number;
++  mediaBytes: number;
++  noteCount: number;
++  reusedMediaCount: number;
++  skippedUnreferencedCount: number;
++}
++
++type ProgressListener = (progress: BackupProgress) => void;
++type CommitRestoredWorkspace = (state: WorkspaceV5, expectedFingerprint: string | null) => Promise<unknown>;
++
++function getArchive(): LegacyBackupArchiveApi {
++  const archive = window.EmbeddedBackupArchive;
++  if (!archive || typeof archive.createZip !== 'function' || typeof archive.readZip !== 'function') {
++    throw new Error('完整 ZIP 备份组件尚未加载。请刷新页面，或检查 legacy/backup-archive.js 是否存在。');
++  }
++  return archive;
++}
++
++function report(listener: ProgressListener | undefined, progress: BackupProgress): void {
++  try { listener?.(progress); } catch { /* UI progress is advisory; it must not interrupt a backup. */ }
++}
++
++function parseDataUrl(reference: string): Blob {
++  const match = DATA_REFERENCE.exec(reference);
++  if (!match) throw new Error('备份包含无法识别的内嵌媒体数据。');
++  const mime = match[1].toLowerCase();
++  const binary = atob(match[2]);
++  const bytes = new Uint8Array(binary.length);
++  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
++  const blob = new Blob([bytes], { type: mime });
++  if (blob.size <= 0 || blob.size > MAX_BACKUP_MEDIA_BYTES) {
++    throw new Error('内嵌附件为空或超过 50 MiB 单文件上限。');
++  }
++  return blob;
++}
++
++function extensionFor(name: string, mime: string): string {
++  const extension = String(name || '').toLowerCase().match(/\.([a-z0-9]{1,10})$/)?.[1];
++  if (extension) return extension;
++  return MIME_EXTENSIONS[mime] || 'bin';
++}
++
++function cloudReferenceParts(reference: string): { ownerId: string; objectName: string } {
++  const match = CLOUD_REFERENCE.exec(reference);
++  if (!match) throw new Error('备份包含格式无效的 Supabase Storage 引用。');
++  return { ownerId: match[1].toLowerCase(), objectName: match[2] };
++}
++
++async function downloadCloudMedia(reference: string): Promise<Blob> {
++  const { ownerId, objectName } = cloudReferenceParts(reference);
++  const client = await getSupabaseClient();
++  if (!client) throw new Error('完整备份包含云端附件，但当前浏览器尚未配置 Supabase。');
++  const { data: authData, error: authError } = await client.auth.getUser();
++  if (authError) throw authError;
++  if (!authData.user || authData.user.id !== ownerId) {
++    throw new Error('当前登录账号与备份中的云端附件所有者不一致。请使用原账号导出完整备份。');
++  }
++  const { data, error } = await client.storage.from('knowledge-media').download(`${ownerId}/${objectName}`);
++  if (error) throw error;
++  if (!(data instanceof Blob)) throw new Error(`无法读取云端附件：${objectName}`);
++  return data;
++}
++
++function collectMediaNameHints(state: WorkspaceV5): Map<string, string> {
++  const hints = new Map<string, string>();
++  const tagPattern = /<(img|a)\b[^>]*>/gi;
++  const attrPattern = /([a-zA-Z_:][a-zA-Z0-9:._-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
++  for (const note of state.notes) {
++    for (const match of String(note.content || '').matchAll(tagPattern)) {
++      const tag = match[1].toLowerCase();
++      const attrs: Record<string, string> = {};
++      for (const attribute of match[0].matchAll(attrPattern)) {
++        attrs[attribute[1].toLowerCase()] = attribute[2] ?? attribute[3] ?? attribute[4] ?? '';
++      }
++      if (tag === 'a' && (!String(attrs.class || '').split(/\s+/).includes('rich-attachment') || !Object.hasOwn(attrs, 'download'))) continue;
++      const reference = String(attrs['data-media-ref'] || attrs['data-storage-ref'] || (tag === 'img' ? attrs.src : attrs.href) || '').trim();
++      if (!reference || !isKnowledgeMediaReference(reference) && !DATA_REFERENCE.test(reference)) continue;
++      const name = tag === 'a' ? (attrs.download || attrs.title || '') : (attrs.alt || attrs.title || '');
++      if (name && !hints.has(reference)) hints.set(reference, safeBackupFileName(name, 'attachment.bin'));
++    }
++  }
++  return hints;
++}
++
++async function assertWorkspaceFingerprint(expected: string | null): Promise<void> {
++  const row = await getWorkspaceRow();
++  const matches = expected === null ? !row : Boolean(row && row.fingerprint === expected);
++  if (!matches) {
++    throw new Error('备份准备期间工作区已发生变化。为避免导出不一致的附件和正文快照，本次操作已取消，请重新尝试。');
++  }
++}
++
++/** Create the V21.2.10-compatible, no-compression ZIP32 full-workspace archive. */
++export async function createWorkspaceZipBackup(
++  state: WorkspaceV5,
++  onProgress?: ProgressListener,
++): Promise<Blob> {
++  const archive = getArchive();
++  const snapshot = normalizeWorkspace(state, { strict: true }) as WorkspaceV5;
++  const expectedFingerprint = workspaceFingerprint(snapshot);
++  await assertWorkspaceFingerprint(expectedFingerprint);
++  const references = collectWorkspaceBackupMediaReferences(snapshot);
++  if (references.length > MAX_BACKUP_MEDIA_ITEMS) throw new Error('附件数量超过完整备份安全上限。');
++  const nameHints = collectMediaNameHints(snapshot);
++  const localReferences = references.filter((reference) => reference.startsWith('indexeddb-media://'));
++  const localMetadata = new Map<string, { name: string; type: string }>();
++  if (localReferences.length) {
++    const mediaStore = getLocalMediaStore();
++    const records = await mediaStore.list();
++    for (const record of records) localMetadata.set(record.reference, { name: record.name, type: record.type });
++  }
++
++  const files: Array<{ name: string; data: Blob | string }> = [];
++  const mediaManifest: Array<{ reference: string; archivePath: string; name: string; type: string; size: number }> = [];
++  let totalBytes = 0;
++  for (let index = 0; index < references.length; index += 1) {
++    const reference = references[index];
++    report(onProgress, { phase: 'collecting', completed: index, total: references.length, message: `正在读取附件 ${index + 1}/${references.length}…` });
++    let blob: Blob;
++    let name = nameHints.get(reference) || '';
++    if (reference.startsWith('indexeddb-media://')) {
++      const mediaStore = getLocalMediaStore();
++      blob = await mediaStore.getBlob(reference);
++      const metadata = localMetadata.get(reference);
++      name = metadata?.name || name || '本地附件';
++    } else if (reference.startsWith('supabase-storage://')) {
++      blob = await downloadCloudMedia(reference);
++      name = name || cloudReferenceParts(reference).objectName;
++    } else if (reference.startsWith('data:')) {
++      blob = parseDataUrl(reference);
++      const mimeExtension = MIME_EXTENSIONS[blob.type] || 'bin';
++      name = name || `legacy-inline.${mimeExtension}`;
++    } else {
++      throw new Error('发现未知媒体引用，已停止生成不完整备份。');
++    }
++    if (!(blob instanceof Blob) || blob.size <= 0 || blob.size > MAX_BACKUP_MEDIA_BYTES) {
++      throw new Error(`附件为空或超过 50 MiB 单文件上限：${name || reference.slice(0, 80)}`);
++    }
++    const type = blob.type || localMetadata.get(reference)?.type || 'application/octet-stream';
++    totalBytes += blob.size;
++    if (totalBytes > MAX_FULL_BACKUP_BYTES) throw new Error('附件总量超过 512 MiB 完整备份上限。');
++    const safeName = safeBackupFileName(name, 'attachment.bin');
++    const extension = extensionFor(safeName, type);
++    const archivePath = `media/${String(index + 1).padStart(6, '0')}.${extension}`;
++    files.push({ name: archivePath, data: blob });
++    mediaManifest.push({ reference, archivePath, name: safeName, type, size: blob.size });
++  }
++
++  const manifest = {
++    app: 'zhixing-workspace',
++    format: 'zhixing-workspace-full-backup',
++    formatVersion: 1,
++    workspaceVersion: 5,
++    exporterVersion: 'zhixing-workspace-next/0.1.0',
++    createdAt: new Date().toISOString(),
++    state: snapshot,
++    media: mediaManifest,
++  };
++  files.unshift({ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) });
++  report(onProgress, { phase: 'packing', completed: 0, total: files.length, message: '正在生成 ZIP32 归档并计算 CRC32…' });
++  const archiveBlob = await archive.createZip(files);
++  await assertWorkspaceFingerprint(expectedFingerprint);
++  return archiveBlob;
++}
++
++/**
++ * Read, validate, stage and atomically replace from a full ZIP backup.
++ * All binary objects are staged before workspace replacement. If any validation,
++ * upload or optimistic-concurrency check fails, only media newly created by this
++ * attempt is discarded; reused media is never deleted.
++ */
++export async function restoreWorkspaceZipBackup(
++  file: File,
++  expectedFingerprint: string | null,
++  commit: CommitRestoredWorkspace,
++  onProgress?: ProgressListener,
++): Promise<WorkspaceZipRestoreResult> {
++  if (!(file instanceof Blob) || file.size <= 0 || file.size > MAX_FULL_BACKUP_BYTES) {
++    throw new Error('ZIP 备份为空或超过 512 MiB 安全上限。');
++  }
++  const archive = getArchive();
++  await assertWorkspaceFingerprint(expectedFingerprint);
++  report(onProgress, { phase: 'reading', completed: 0, total: 1, message: '正在读取 ZIP 中央目录并验证 CRC32…' });
++  const files = await archive.readZip(file);
++  const manifestBlob = files.get('manifest.json');
++  if (!manifestBlob) throw new Error('完整备份缺少 manifest.json。');
++  let manifest: unknown;
++  try {
++    const text = await manifestBlob.text();
++    manifest = JSON.parse(text) as unknown;
++  } catch {
++    throw new Error('完整备份清单不是有效 UTF-8 JSON。');
++  }
++  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('完整备份清单结构无效。');
++  const rawManifest = manifest as { state?: unknown };
++  const workspace = normalizeWorkspace(rawManifest.state, { strict: true }) as WorkspaceV5;
++  const expectedReferences = collectWorkspaceBackupMediaReferences(workspace);
++  const validation = validateFullBackupManifest(manifest, files, expectedReferences);
++
++  const referenceMap = new Map<string, string>();
++  const stagedReferences: string[] = [];
++  const createdReferences: string[] = [];
++  const expectedStamps: Record<string, number | undefined> = {};
++  let committed = false;
++  let reusedMediaCount = 0;
++  try {
++    const entries = validation.entries.filter((entry) => entry.restore);
++    for (let index = 0; index < entries.length; index += 1) {
++      const entry = entries[index];
++      report(onProgress, {
++        phase: 'staging', completed: index, total: entries.length,
++        message: `正在恢复附件 ${index + 1}/${entries.length}…`,
++      });
++      const safeName = safeBackupFileName(entry.name, '附件');
++      const mime = String(entry.type || entry.blob.type || 'application/octet-stream').toLowerCase().split(';')[0].trim();
++      const uploadFile = new File([entry.blob], safeName, { type: mime });
++      const kind = mime.startsWith('image/') ? 'image' : 'attachment';
++      const uploaded = await uploadKnowledgeMedia(uploadFile, kind);
++      referenceMap.set(entry.reference, uploaded.reference);
++      stagedReferences.push(uploaded.reference);
++      if (uploaded.newlyCreated) {
++        createdReferences.push(uploaded.reference);
++        expectedStamps[uploaded.reference] = uploaded.lastReferencedAt;
++      } else {
++        reusedMediaCount++;
++      }
++    }
++
++    const rewritten = rewriteWorkspaceBackupMediaReferences(workspace, referenceMap);
++    const restoredState = normalizeWorkspace(rewritten, { strict: true }) as WorkspaceV5;
++    await assertWorkspaceFingerprint(expectedFingerprint);
++    report(onProgress, { phase: 'committing', completed: 0, total: 1, message: '附件已准备完成，正在保存工作区和恢复快照…' });
++    await commit(restoredState, expectedFingerprint);
++    committed = true;
++    releaseKnowledgeMediaLeases(stagedReferences);
++    return {
++      mediaCount: entries.length,
++      mediaBytes: entries.reduce((total, entry) => total + entry.size, 0),
++      noteCount: restoredState.notes.length,
++      reusedMediaCount,
++      skippedUnreferencedCount: validation.skippedUnreferencedCount,
++    };
++  } finally {
++    if (!committed && createdReferences.length) {
++      try { await discardKnowledgeMediaReferences(createdReferences, expectedStamps); }
++      catch (cause) { console.error('[ZhixingBackup] Rollback could not discard every newly staged media object.', cause); }
++    }
++    releaseKnowledgeMediaLeases(stagedReferences);
++  }
++}
+diff --git a/src/stores/workspace.ts b/src/stores/workspace.ts
+index 372796b..bfb1ba1 100644
+--- a/src/stores/workspace.ts
++++ b/src/stores/workspace.ts
+@@ -7,7 +7,7 @@ import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedger
+ import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
+ import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
+ import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
+-import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getWorkspaceRow, mutateWorkspace, replaceWorkspaceIfFingerprint, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
+ 
+ export interface RecordInput {
+   title: string;
+@@ -389,6 +389,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+     } finally { loading.value = false; }
+   }
+ 
++  async function restoreFromFullZip(candidate: unknown, expectedFingerprint: string | null): Promise<WorkspaceV5> {
++    if (!initialized.value) await init();
++    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
++    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
++    if (expectedFingerprint === null && !recoveryRequired.value) {
++      throw new Error('仅在数据恢复保护模式下允许从无工作区快照状态执行 ZIP 恢复。');
++    }
++    if (legacyUpdateAvailable.value) {
++      throw new Error('检测到旧版数据更新尚未处理。请先核对旧版快照，再执行完整 ZIP 恢复。');
++    }
++    const normalized = normalizeWorkspace(candidate, { strict: true }) as WorkspaceV5;
++    loading.value = true;
++    error.value = '';
++    try {
++      const row = await replaceWorkspaceIfFingerprint(
++        normalized,
++        'zip-import',
++        expectedFingerprint,
++        '导入完整 ZIP 媒体备份之前的自动恢复快照',
++        expectedFingerprint === null || recoveryRequired.value ? undefined : () => assertLegacyMirrorMatches(expectedFingerprint),
++      );
++      updateFromRow(row);
++      legacyUpdateAvailable.value = false;
++      recoveryRequired.value = false;
++      mirrorLegacyWorkspace(row.state);
++      recordUndoItems.value = [];
++      undoTimers.forEach((timer) => clearTimeout(timer));
++      undoTimers.clear();
++      persistUndoQueue([]);
++      clearResourceUndoQueue();
++      clearKnowledgeUndoQueue();
++      return row.state;
++    } catch (cause) {
++      error.value = (cause as Error).message || '完整 ZIP 恢复失败。';
++      throw cause;
++    } finally {
++      loading.value = false;
++    }
++  }
++
+   function assertLegacyMirrorMatches(expectedFingerprint: string) {
+     // When localStorage mirroring has already failed (for example due to quota),
+     // keep IndexedDB writes available. The persistent warning tells users not to
+@@ -870,7 +910,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
+   return {
+     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
+     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
+-    init, refreshFromLegacy, importJson, applyRemote,
++    init, refreshFromLegacy, importJson, applyRemote, restoreFromFullZip,
+     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
+     createResource, updateResource, deleteResource, undoDeleteResource,
+     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
+diff --git a/src/types/backup-archive.d.ts b/src/types/backup-archive.d.ts
+new file mode 100644
+index 0000000..13ceca8
+--- /dev/null
++++ b/src/types/backup-archive.d.ts
+@@ -0,0 +1,21 @@
++interface LegacyBackupArchiveFile {
++  name: string;
++  data: Blob | string | ArrayBuffer | Uint8Array;
++}
++
++interface LegacyBackupArchiveApi {
++  MAX_ARCHIVE_BYTES: number;
++  createZip(files: LegacyBackupArchiveFile[]): Promise<Blob>;
++  readZip(input: Blob | ArrayBuffer | Uint8Array): Promise<Map<string, Blob>>;
++  safePath(path: string): string;
++}
++
++declare global {
++  var EmbeddedBackupArchive: LegacyBackupArchiveApi | undefined;
++
++  interface Window {
++    EmbeddedBackupArchive?: LegacyBackupArchiveApi;
++  }
++}
++
++export {};
+diff --git a/src/views/SettingsView.vue b/src/views/SettingsView.vue
+index 35ac27a..542329f 100644
+--- a/src/views/SettingsView.vue
++++ b/src/views/SettingsView.vue
+@@ -13,6 +13,8 @@ import {
+ } from '../services/supabaseWorkspaceService';
+ import { exportJsonBackup } from '../services/workspaceMigration';
+ import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
++import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
++import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+ import type { User } from '@supabase/supabase-js';
+ 
+ const store = useWorkspaceStore();
+@@ -31,12 +33,15 @@ const authMessage = ref('');
+ const mediaInventory = ref<MediaInventoryReport | null>(null);
+ const mediaInventoryBusy = ref(false);
+ const mediaInventoryError = ref('');
++const zipBusy = ref(false);
++const zipProgress = ref('');
+ const unsubscribe = ref<null | (() => Promise<void>)>(null);
+ const signedIn = computed(() => Boolean(user.value));
+ const sourceLabels: Record<string, string> = {
+   fresh: '新建的本地工作区',
+   'legacy-localStorage': '从旧版浏览器本地数据迁移',
+   'json-import': '从 JSON 备份导入',
++  'zip-import': '从完整 ZIP 媒体备份恢复',
+   'remote-pull': '从云端工作区恢复',
+ };
+ const sourceLabel = computed(() => sourceLabels[store.source] || store.source);
+@@ -217,6 +222,65 @@ async function importJson(event: Event) {
+   finally { busy.value = false; input.value = ''; }
+ }
+ 
++async function exportFullZip() {
++  clearMessages();
++  if (store.legacyUpdateAvailable || store.recoveryRequired) {
++    error.value = '当前工作区存在尚未处理的旧版更新或恢复问题。请先处理数据提示，再生成完整 ZIP 备份。';
++    return;
++  }
++  zipBusy.value = true;
++  zipProgress.value = '正在准备工作区快照…';
++  try {
++    const blob = await createWorkspaceZipBackup(store.workspace, (progress) => { zipProgress.value = progress.message; });
++    const url = URL.createObjectURL(blob);
++    const link = document.createElement('a');
++    link.href = url;
++    link.download = `zhixing-workspace-full-backup-${new Date().toISOString().slice(0, 10)}.zip`;
++    document.body.append(link);
++    link.click();
++    link.remove();
++    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
++    notice.value = `完整 ZIP 备份已生成（${formatBytes(blob.size)}）。归档包含工作区数据及已引用的本地/云端附件二进制。`;
++  } catch (cause) {
++    error.value = (cause as Error).message || '完整 ZIP 备份生成失败。';
++  } finally {
++    zipBusy.value = false;
++    zipProgress.value = '';
++  }
++}
++
++async function importFullZip(event: Event) {
++  const input = event.target as HTMLInputElement;
++  const file = input.files?.[0];
++  if (!file) return;
++  clearMessages();
++  zipBusy.value = true;
++  zipProgress.value = '正在读取备份…';
++  try {
++    const baseline = await getWorkspaceRow();
++    const expectedFingerprint = baseline?.fingerprint ?? null;
++    if (expectedFingerprint === null && !store.recoveryRequired) {
++      throw new Error('当前 IndexedDB 工作区尚未初始化完成，不能安全执行完整 ZIP 恢复。请刷新页面后重试。');
++    }
++    if (!window.confirm('导入完整 ZIP 会替换当前本地工作区，并恢复归档中的附件。替换前会自动保存本地恢复快照；导入过程不会自动推送云端。请确认其他标签页和编辑窗口已保存或关闭。继续吗？')) return;
++    const result = await restoreWorkspaceZipBackup(
++      file,
++      expectedFingerprint,
++      (restoredState, reviewedFingerprint) => store.restoreFromFullZip(restoredState, reviewedFingerprint),
++      (progress) => { zipProgress.value = progress.message; },
++    );
++    remoteRevision.value = null;
++    await refreshMediaInventory();
++    notice.value = `完整 ZIP 恢复成功：${result.noteCount} 张知识卡片、${result.mediaCount} 个附件（${formatBytes(result.mediaBytes)}）。${result.reusedMediaCount ? `复用了 ${result.reusedMediaCount} 个本机已有附件。` : ''}${result.skippedUnreferencedCount ? `跳过 ${result.skippedUnreferencedCount} 个旧版清单中的无引用附件项。` : ''}云端工作区未自动更改；需要同步时，请重新读取云端 revision 后手动推送。`;
++  } catch (cause) {
++    error.value = (cause as Error).message || '完整 ZIP 恢复失败。';
++  } finally {
++    zipBusy.value = false;
++    zipProgress.value = '';
++    input.value = '';
++  }
++}
++
+ async function importLegacy() {
+   if (!window.confirm('重新读取旧版 V21.2.10 的本地快照并替换当前工作区？替换前会自动备份当前版本。')) return;
+   clearMessages(); busy.value = true;
+@@ -255,7 +319,19 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
+         <button class="button button-secondary" :disabled="busy" @click="exportBackup">导出 JSON 备份</button>
+         <label class="button button-secondary file-button">导入 JSON 备份<input type="file" accept="application/json,.json" @change="importJson"></label>
+       </div>
+-      <p class="small-note">重要：JSON 仅包含工作区结构化数据，不包含图片和附件二进制。需要完整媒体备份/恢复时，请通过左侧“完整旧版工作台”执行 ZIP 备份。</p>
++      <p class="small-note">JSON 仅包含工作区结构化数据，不包含图片和附件二进制。完整 ZIP 备份会把当前笔记引用的本地与云端媒体一起归档。</p>
++    </section>
++
++    <section class="panel">
++      <div class="panel-heading"><div><p class="eyebrow">FULL WORKSPACE ARCHIVE</p><h2>完整 ZIP 备份与恢复</h2></div><span class="pill pill-green">Workspace V5</span></div>
++      <p class="muted">兼容 V21.2.10 的 ZIP32 无压缩归档格式，包含 manifest.json、工作区快照和被笔记正文引用的图片/附件二进制。导入会校验 ZIP 目录、每个文件的 CRC32、清单、附件路径、文件大小和工作区媒体引用。</p>
++      <div class="button-row">
++        <button class="button button-primary" :disabled="zipBusy || busy || store.legacyUpdateAvailable || store.recoveryRequired" @click="exportFullZip">{{ zipBusy ? '正在处理…' : '导出完整 ZIP 备份' }}</button>
++        <label class="button button-secondary file-button" :class="{ 'is-disabled': zipBusy || busy }">导入完整 ZIP<input type="file" accept="application/zip,.zip" :disabled="zipBusy || busy" @change="importFullZip"></label>
++      </div>
++      <p v-if="zipProgress" class="small-note" role="status">{{ zipProgress }}</p>
++      <p class="small-note">单个附件最大 50 MiB，完整 ZIP 最大 512 MiB，附件数量最多 9,999。登录时，恢复的媒体会上传到当前账号的私有 Storage；未登录时写入本机 IndexedDB。导入前会先暂存附件，只有工作区并发校验和原子替换成功后才保留。</p>
++      <p class="small-note">恢复仅修改当前浏览器本地工作区，不会自动覆盖云端。恢复成功后如需云同步，请重新读取云端 revision 并人工确认推送。</p>
+     </section>
+ 
+     <section class="panel">
+@@ -288,7 +364,7 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
+         <p v-if="mediaInventory.entries.length > 8" class="small-note">仅展示前 8 项，共 {{ mediaInventory.entries.length }} 项。</p>
+       </div>
+       <p v-if="mediaInventoryError" class="error-panel" role="alert">{{ mediaInventoryError }}</p>
+-      <p class="small-note">重要：本阶段只建立媒体资产盘点与统一访问边界，不提供自动清理。完整 ZIP 备份/恢复尚未迁移；请勿因为某个文件暂未被当前正文引用就手动删除它。</p>
++      <p class="small-note">重要：媒体资产盘点仍然只读，不会自动删除历史附件。建议先导出完整 ZIP 备份，再通过人工核查决定是否清理旧文件。</p>
+     </section>
+ 
+     <section class="panel">
+@@ -324,6 +400,6 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
+ 
+     <div v-if="notice" class="notice-panel" role="status">{{ notice }}</div>
+     <div v-if="error" class="error-panel" role="alert">{{ error }}</div>
+-    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>本阶段的新架构入口用于验证框架、数据迁移与云端协议。尚未迁入新组件的编辑器、媒体上传/清理、完整交易 CRUD、日历与高级筛选等功能，继续通过完整旧版工作台使用；旧版文件已随工程保留，并未删除。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
++    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点和完整 ZIP 备份/恢复。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
+   </div>
+ </template>
+diff --git a/tests/legacy-backup-archive.test.mjs b/tests/legacy-backup-archive.test.mjs
+new file mode 100644
+index 0000000..e697d69
+--- /dev/null
++++ b/tests/legacy-backup-archive.test.mjs
+@@ -0,0 +1,60 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++import vm from 'node:vm';
++
++async function loadLegacyArchive() {
++  const source = await readFile(new URL('../public/legacy/backup-archive.js', import.meta.url), 'utf8');
++  const sandbox = {
++    module: { exports: {} },
++    exports: {},
++    Blob,
++    TextEncoder,
++    TextDecoder,
++    URL,
++    Uint8Array,
++    ArrayBuffer,
++    DataView,
++    Map,
++    Set,
++    Promise,
++    console,
++  };
++  sandbox.globalThis = sandbox;
++  vm.runInNewContext(source, sandbox, { filename: 'public/legacy/backup-archive.js' });
++  return sandbox.module.exports;
++}
++
++test('legacy ZIP32 writer and reader round-trip a manifest and binary media blob', async () => {
++  const archive = await loadLegacyArchive();
++  const original = new Blob(['binary-media-data'], { type: 'application/pdf' });
++  const zip = await archive.createZip([
++    { name: 'manifest.json', data: JSON.stringify({ format: 'zhixing-workspace-full-backup' }) },
++    { name: 'media/000001.pdf', data: original },
++  ]);
++  assert.equal(zip.type, 'application/zip');
++  const files = await archive.readZip(zip);
++  assert.equal(files.size, 2);
++  assert.equal(await files.get('manifest.json').text(), '{"format":"zhixing-workspace-full-backup"}');
++  assert.equal(await files.get('media/000001.pdf').text(), 'binary-media-data');
++});
++
++test('legacy ZIP32 reader verifies CRC32 before returning an archive entry', async () => {
++  const archive = await loadLegacyArchive();
++  const zip = await archive.createZip([{ name: 'media/000001.bin', data: new Blob(['verified bytes']) }]);
++  const bytes = new Uint8Array(await zip.arrayBuffer());
++  const needle = new TextEncoder().encode('verified bytes');
++  let offset = -1;
++  outer: for (let start = 0; start <= bytes.length - needle.length; start += 1) {
++    for (let index = 0; index < needle.length; index += 1) if (bytes[start + index] !== needle[index]) continue outer;
++    offset = start; break;
++  }
++  assert.notEqual(offset, -1);
++  bytes[offset] ^= 1;
++  await assert.rejects(() => archive.readZip(new Blob([bytes])), /校验失败/);
++});
++
++test('legacy ZIP32 writer refuses path traversal names', async () => {
++  const archive = await loadLegacyArchive();
++  await assert.rejects(() => archive.createZip([{ name: 'media/../escape.bin', data: new Blob(['x']) }]), /不安全的文件路径/);
++});
+diff --git a/tests/workspace-backup-store-contract.test.mjs b/tests/workspace-backup-store-contract.test.mjs
+new file mode 100644
+index 0000000..d4ce2e0
+--- /dev/null
++++ b/tests/workspace-backup-store-contract.test.mjs
+@@ -0,0 +1,40 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFile } from 'node:fs/promises';
++
++const repository = await readFile(new URL('../src/infrastructure/db/workspaceRepository.ts', import.meta.url), 'utf8');
++const store = await readFile(new URL('../src/stores/workspace.ts', import.meta.url), 'utf8');
++const backupService = await readFile(new URL('../src/services/workspaceZipBackupService.ts', import.meta.url), 'utf8');
++const settings = await readFile(new URL('../src/views/SettingsView.vue', import.meta.url), 'utf8');
++
++test('full restore compares the reviewed IndexedDB fingerprint inside a read/write transaction', () => {
++  assert.match(repository, /replaceWorkspaceIfFingerprint/);
++  assert.match(repository, /database\.transaction\('rw', database\.workspaces, database\.recovery/);
++  assert.match(repository, /current\.fingerprint !== expectedFingerprint/);
++  assert.match(repository, /beforeCommit\?\.\(\)/);
++  assert.match(repository, /database\.recovery\.add/);
++});
++
++test('store restore snapshots current state and clears undo queues after replacement', () => {
++  assert.match(store, /async function restoreFromFullZip/);
++  assert.match(store, /replaceWorkspaceIfFingerprint\(/);
++  assert.match(store, /assertLegacyMirrorMatches\(expectedFingerprint\)/);
++  assert.match(store, /clearResourceUndoQueue\(\)/);
++  assert.match(store, /clearKnowledgeUndoQueue\(\)/);
++  assert.match(store, /restoreFromFullZip,/);
++});
++
++test('ZIP import stages media first and rolls back only newly-created objects on failure', () => {
++  assert.match(backupService, /archive\.readZip\(file\)/);
++  assert.match(backupService, /uploadKnowledgeMedia\(uploadFile, kind\)/);
++  assert.match(backupService, /discardKnowledgeMediaReferences\(createdReferences, expectedStamps\)/);
++  assert.match(backupService, /if \(!committed && createdReferences\.length\)/);
++  assert.match(backupService, /await commit\(restoredState, expectedFingerprint\)/);
++});
++
++test('settings expose ZIP32 backup and restore controls without automatic cloud push', () => {
++  assert.match(settings, /导出完整 ZIP 备份/);
++  assert.match(settings, /导入完整 ZIP/);
++  assert.match(settings, /store\.restoreFromFullZip/);
++  assert.match(settings, /不会自动推送云端/);
++});
+diff --git a/tests/workspace-backup-utils.test.mjs b/tests/workspace-backup-utils.test.mjs
+new file mode 100644
+index 0000000..5448f10
+--- /dev/null
++++ b/tests/workspace-backup-utils.test.mjs
+@@ -0,0 +1,162 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {
++  collectWorkspaceBackupMediaReferences,
++  validateFullBackupManifest,
++  rewriteWorkspaceBackupMediaReferences,
++  safeBackupFileName,
++  MAX_BACKUP_MEDIA_BYTES,
++} from '../src/domain/backup/workspace-backup-utils.mjs';
++
++const localRef = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440000';
++const cloudRef = 'supabase-storage://knowledge-media/550e8400-e29b-41d4-a716-446655440000/manual.pdf';
++const dataRef = 'data:image/png;base64,AA==';
++
++function makeWorkspace(content) {
++  return {
++    version: 5,
++    profileName: '朋友',
++    records: [], resources: [], notes: [{ id: 'note-1', title: '测试', category: '资料', content }],
++    resourceFilter: '全部', ledgerPeople: [], ledgerCategories: [], ledgerItems: [], ledgerTransactions: [],
++  };
++}
++
++function manifestFor(reference, archivePath = 'media/000001.pdf', size = 4) {
++  return {
++    app: 'zhixing-workspace',
++    format: 'zhixing-workspace-full-backup',
++    formatVersion: 1,
++    workspaceVersion: 5,
++    exporterVersion: '21.2.10',
++    createdAt: '2026-12-10T00:00:00.000Z',
++    state: makeWorkspace(`<a class="rich-attachment" download="manual.pdf" href="${reference}">manual.pdf</a>`),
++    media: [{ reference, archivePath, name: 'manual.pdf', type: 'application/pdf', size }],
++  };
++}
++
++test('collects only stable embedded image/attachment references and ignores external images', () => {
++  const state = makeWorkspace([
++    `<img src="${localRef}" alt="本地图片">`,
++    `<img src="https://images.example.test/remote.png" alt="外链">`,
++    `<a class="rich-attachment" download="manual.pdf" href="${cloudRef}">manual.pdf</a>`,
++    `<a class="rich-attachment" download="old.png" href="${dataRef}">old.png</a>`,
++    '<a href="https://example.com">普通链接</a>',
++  ].join(''));
++  assert.deepEqual(collectWorkspaceBackupMediaReferences(state), [localRef, cloudRef, dataRef]);
++});
++
++test('rejects unstable or malformed embedded media URIs', () => {
++  const state = makeWorkspace('<img src="blob:https://example.test/temporary-id">');
++  assert.throws(() => collectWorkspaceBackupMediaReferences(state), /无效或不稳定/);
++  const bad = makeWorkspace('<img src="indexeddb-media://not-a-uuid">');
++  assert.throws(() => collectWorkspaceBackupMediaReferences(bad), /无效或不稳定/);
++});
++
++test('validates a V21.2.10-compatible strict manifest and media file size', () => {
++  const manifest = manifestFor(localRef, 'media/000001.pdf', 4);
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/000001.pdf', new Blob(['test'], { type: 'application/pdf' })],
++  ]);
++  const result = validateFullBackupManifest(manifest, files, [localRef]);
++  assert.equal(result.restoreCount, 1);
++  assert.equal(result.totalBytes, 4);
++  assert.equal(result.skippedUnreferencedCount, 0);
++});
++
++test('rejects a manifest whose workspace references a missing attachment', () => {
++  const manifest = manifestFor(localRef);
++  manifest.media = [];
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++  ]);
++  assert.throws(() => validateFullBackupManifest(manifest, files, [localRef]), /清单缺少/);
++});
++
++test('rejects ZIP path traversal and unexpected archive files', () => {
++  const manifest = manifestFor(localRef, 'media/../../evil.pdf', 4);
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/../../evil.pdf', new Blob(['test'])],
++  ]);
++  assert.throws(() => validateFullBackupManifest(manifest, files, [localRef]), /不安全|media\//);
++
++  const safeManifest = manifestFor(localRef);
++  const withExtra = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/000001.pdf', new Blob(['test'])],
++    ['extra.txt', new Blob(['unexpected'])],
++  ]);
++  assert.throws(() => validateFullBackupManifest(safeManifest, withExtra, [localRef]), /额外文件/);
++});
++
++test('rejects duplicate references and size mismatches', () => {
++  const manifest = manifestFor(localRef);
++  manifest.media.push({ ...manifest.media[0], archivePath: 'media/000002.pdf' });
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/000001.pdf', new Blob(['test'])],
++    ['media/000002.pdf', new Blob(['test'])],
++  ]);
++  assert.throws(() => validateFullBackupManifest(manifest, files, [localRef]), /重复媒体引用/);
++
++  const sizeManifest = manifestFor(localRef, 'media/000001.pdf', 5);
++  assert.throws(() => validateFullBackupManifest(sizeManifest, files, [localRef]), /大小与清单不一致/);
++});
++
++test('keeps lenient legacy manifests readable but skips unreferenced legacy files', () => {
++  const manifest = manifestFor(localRef);
++  delete manifest.exporterVersion;
++  manifest.media.push({
++    reference: 'indexeddb-media://550e8400-e29b-41d4-a716-446655440001',
++    archivePath: 'media/000002.bin', name: 'old-orphan.bin', type: 'application/octet-stream', size: 3,
++  });
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/000001.pdf', new Blob(['test'])],
++    ['media/000002.bin', new Blob(['old'])],
++  ]);
++  const result = validateFullBackupManifest(manifest, files, [localRef]);
++  assert.equal(result.restoreCount, 1);
++  assert.equal(result.skippedUnreferencedCount, 1);
++  assert.equal(result.entries[1].restore, false);
++});
++
++test('skips legacy false-positive references from ordinary workspace fields', () => {
++  const manifest = manifestFor(localRef);
++  delete manifest.exporterVersion;
++  manifest.media.push({
++    reference: 'https://example.test/ordinary-resource-link',
++    archivePath: 'media/000002.bin', name: 'legacy-link.bin', type: 'application/octet-stream', size: 3,
++  });
++  const files = new Map([
++    ['manifest.json', new Blob(['{}'])],
++    ['media/000001.pdf', new Blob(['test'])],
++    ['media/000002.bin', new Blob(['old'])],
++  ]);
++  const result = validateFullBackupManifest(manifest, files, [localRef]);
++  assert.equal(result.restoreCount, 1);
++  assert.equal(result.skippedUnreferencedCount, 1);
++  assert.equal(result.entries[1].restore, false);
++
++  manifest.exporterVersion = '21.2.10';
++  assert.throws(() => validateFullBackupManifest(manifest, files, [localRef]), /不支持的媒体引用协议/);
++});
++
++test('rewrites only reference strings and leaves the input workspace immutable', () => {
++  const original = makeWorkspace(`<p>保持格式</p><img src="${localRef}" data-media-ref="${localRef}"><a class="rich-attachment" download="manual.pdf" href="${cloudRef}">${cloudRef}</a>`);
++  const nextLocal = 'indexeddb-media://550e8400-e29b-41d4-a716-446655440001';
++  const nextCloud = 'supabase-storage://knowledge-media/550e8400-e29b-41d4-a716-446655440001/abc.pdf';
++  const rewritten = rewriteWorkspaceBackupMediaReferences(original, new Map([[localRef, nextLocal], [cloudRef, nextCloud]]));
++  assert.equal(original.notes[0].content.includes(localRef), true);
++  assert.equal(rewritten.notes[0].content.includes(localRef), false);
++  assert.equal(rewritten.notes[0].content.includes(nextLocal), true);
++  assert.equal(rewritten.notes[0].content.includes(nextCloud), true);
++  assert.equal(rewritten.notes[0].content.startsWith('<p>保持格式</p>'), true);
++});
++
++test('sanitizes restored download names and exposes the 50 MiB single-file limit', () => {
++  assert.equal(safeBackupFileName('../private/manual.pdf'), '.._private_manual.pdf');
++  assert.equal(safeBackupFileName(''), 'attachment.bin');
++  assert.equal(MAX_BACKUP_MEDIA_BYTES, 50 * 1024 * 1024);
++});

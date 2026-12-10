@@ -7,7 +7,7 @@ import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedger
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
 import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
 import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
-import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
+import { getWorkspaceRow, mutateWorkspace, replaceWorkspaceIfFingerprint, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
 export interface RecordInput {
   title: string;
@@ -387,6 +387,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       error.value = (cause as Error).message;
       throw cause;
     } finally { loading.value = false; }
+  }
+
+  async function restoreFromFullZip(candidate: unknown, expectedFingerprint: string | null): Promise<WorkspaceV5> {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+    if (expectedFingerprint === null && !recoveryRequired.value) {
+      throw new Error('仅在数据恢复保护模式下允许从无工作区快照状态执行 ZIP 恢复。');
+    }
+    if (legacyUpdateAvailable.value) {
+      throw new Error('检测到旧版数据更新尚未处理。请先核对旧版快照，再执行完整 ZIP 恢复。');
+    }
+    const normalized = normalizeWorkspace(candidate, { strict: true }) as WorkspaceV5;
+    loading.value = true;
+    error.value = '';
+    try {
+      const row = await replaceWorkspaceIfFingerprint(
+        normalized,
+        'zip-import',
+        expectedFingerprint,
+        '导入完整 ZIP 媒体备份之前的自动恢复快照',
+        expectedFingerprint === null || recoveryRequired.value ? undefined : () => assertLegacyMirrorMatches(expectedFingerprint),
+      );
+      updateFromRow(row);
+      legacyUpdateAvailable.value = false;
+      recoveryRequired.value = false;
+      mirrorLegacyWorkspace(row.state);
+      recordUndoItems.value = [];
+      undoTimers.forEach((timer) => clearTimeout(timer));
+      undoTimers.clear();
+      persistUndoQueue([]);
+      clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
+      return row.state;
+    } catch (cause) {
+      error.value = (cause as Error).message || '完整 ZIP 恢复失败。';
+      throw cause;
+    } finally {
+      loading.value = false;
+    }
   }
 
   function assertLegacyMirrorMatches(expectedFingerprint: string) {
@@ -870,7 +910,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, applyRemote,
+    init, refreshFromLegacy, importJson, applyRemote, restoreFromFullZip,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,

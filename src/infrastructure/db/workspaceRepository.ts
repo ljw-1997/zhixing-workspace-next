@@ -6,7 +6,7 @@ export interface WorkspaceRow {
   id: 'active';
   schemaVersion: 5;
   state: WorkspaceV5;
-  source: 'legacy-localStorage' | 'json-import' | 'fresh' | 'remote-pull';
+  source: 'legacy-localStorage' | 'json-import' | 'zip-import' | 'fresh' | 'remote-pull';
   fingerprint: string;
   updatedAt: string;
 }
@@ -71,6 +71,51 @@ export async function mutateWorkspace<T>(
     };
     await database.workspaces.put(row);
     return { row, result };
+  });
+}
+
+/**
+ * Replace the whole workspace only when the exact snapshot reviewed by the user
+ * is still current. The recovery snapshot and replacement are committed atomically.
+ * beforeCommit is synchronous so callers can check the legacy localStorage mirror
+ * while the IndexedDB read/write transaction is still active.
+ */
+export async function replaceWorkspaceIfFingerprint(
+  state: WorkspaceV5,
+  source: WorkspaceRow['source'],
+  expectedFingerprint: string | null,
+  recoveryReason: string,
+  beforeCommit?: () => void,
+): Promise<WorkspaceRow> {
+  const validated = normalizeWorkspace(state, { strict: true });
+  const now = new Date().toISOString();
+  const next: WorkspaceRow = {
+    id: 'active',
+    schemaVersion: 5,
+    state: validated,
+    source,
+    fingerprint: workspaceFingerprint(validated),
+    updatedAt: now,
+  };
+
+  return database.transaction('rw', database.workspaces, database.recovery, async () => {
+    const current = await database.workspaces.get('active');
+    const matchesBaseline = expectedFingerprint === null ? !current : Boolean(current && current.fingerprint === expectedFingerprint);
+    if (!matchesBaseline) {
+      throw new Error('准备恢复期间本地工作区已被其他标签页或设备修改。为避免覆盖新数据，恢复已取消；请重新读取工作区后再次选择备份。');
+    }
+    beforeCommit?.();
+    if (current) {
+      await database.recovery.add({
+        id: `snapshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        reason: recoveryReason,
+        source: current.source,
+        raw: JSON.stringify(current.state),
+        createdAt: now,
+      });
+    }
+    await database.workspaces.put(next);
+    return next;
   });
 }
 

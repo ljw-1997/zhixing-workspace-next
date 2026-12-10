@@ -13,6 +13,8 @@ import {
 } from '../services/supabaseWorkspaceService';
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
+import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
+import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import type { User } from '@supabase/supabase-js';
 
 const store = useWorkspaceStore();
@@ -31,12 +33,15 @@ const authMessage = ref('');
 const mediaInventory = ref<MediaInventoryReport | null>(null);
 const mediaInventoryBusy = ref(false);
 const mediaInventoryError = ref('');
+const zipBusy = ref(false);
+const zipProgress = ref('');
 const unsubscribe = ref<null | (() => Promise<void>)>(null);
 const signedIn = computed(() => Boolean(user.value));
 const sourceLabels: Record<string, string> = {
   fresh: '新建的本地工作区',
   'legacy-localStorage': '从旧版浏览器本地数据迁移',
   'json-import': '从 JSON 备份导入',
+  'zip-import': '从完整 ZIP 媒体备份恢复',
   'remote-pull': '从云端工作区恢复',
 };
 const sourceLabel = computed(() => sourceLabels[store.source] || store.source);
@@ -217,6 +222,65 @@ async function importJson(event: Event) {
   finally { busy.value = false; input.value = ''; }
 }
 
+async function exportFullZip() {
+  clearMessages();
+  if (store.legacyUpdateAvailable || store.recoveryRequired) {
+    error.value = '当前工作区存在尚未处理的旧版更新或恢复问题。请先处理数据提示，再生成完整 ZIP 备份。';
+    return;
+  }
+  zipBusy.value = true;
+  zipProgress.value = '正在准备工作区快照…';
+  try {
+    const blob = await createWorkspaceZipBackup(store.workspace, (progress) => { zipProgress.value = progress.message; });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `zhixing-workspace-full-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    notice.value = `完整 ZIP 备份已生成（${formatBytes(blob.size)}）。归档包含工作区数据及已引用的本地/云端附件二进制。`;
+  } catch (cause) {
+    error.value = (cause as Error).message || '完整 ZIP 备份生成失败。';
+  } finally {
+    zipBusy.value = false;
+    zipProgress.value = '';
+  }
+}
+
+async function importFullZip(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  clearMessages();
+  zipBusy.value = true;
+  zipProgress.value = '正在读取备份…';
+  try {
+    const baseline = await getWorkspaceRow();
+    const expectedFingerprint = baseline?.fingerprint ?? null;
+    if (expectedFingerprint === null && !store.recoveryRequired) {
+      throw new Error('当前 IndexedDB 工作区尚未初始化完成，不能安全执行完整 ZIP 恢复。请刷新页面后重试。');
+    }
+    if (!window.confirm('导入完整 ZIP 会替换当前本地工作区，并恢复归档中的附件。替换前会自动保存本地恢复快照；导入过程不会自动推送云端。请确认其他标签页和编辑窗口已保存或关闭。继续吗？')) return;
+    const result = await restoreWorkspaceZipBackup(
+      file,
+      expectedFingerprint,
+      (restoredState, reviewedFingerprint) => store.restoreFromFullZip(restoredState, reviewedFingerprint),
+      (progress) => { zipProgress.value = progress.message; },
+    );
+    remoteRevision.value = null;
+    await refreshMediaInventory();
+    notice.value = `完整 ZIP 恢复成功：${result.noteCount} 张知识卡片、${result.mediaCount} 个附件（${formatBytes(result.mediaBytes)}）。${result.reusedMediaCount ? `复用了 ${result.reusedMediaCount} 个本机已有附件。` : ''}${result.skippedUnreferencedCount ? `跳过 ${result.skippedUnreferencedCount} 个旧版清单中的无引用附件项。` : ''}云端工作区未自动更改；需要同步时，请重新读取云端 revision 后手动推送。`;
+  } catch (cause) {
+    error.value = (cause as Error).message || '完整 ZIP 恢复失败。';
+  } finally {
+    zipBusy.value = false;
+    zipProgress.value = '';
+    input.value = '';
+  }
+}
+
 async function importLegacy() {
   if (!window.confirm('重新读取旧版 V21.2.10 的本地快照并替换当前工作区？替换前会自动备份当前版本。')) return;
   clearMessages(); busy.value = true;
@@ -255,7 +319,19 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
         <button class="button button-secondary" :disabled="busy" @click="exportBackup">导出 JSON 备份</button>
         <label class="button button-secondary file-button">导入 JSON 备份<input type="file" accept="application/json,.json" @change="importJson"></label>
       </div>
-      <p class="small-note">重要：JSON 仅包含工作区结构化数据，不包含图片和附件二进制。需要完整媒体备份/恢复时，请通过左侧“完整旧版工作台”执行 ZIP 备份。</p>
+      <p class="small-note">JSON 仅包含工作区结构化数据，不包含图片和附件二进制。完整 ZIP 备份会把当前笔记引用的本地与云端媒体一起归档。</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading"><div><p class="eyebrow">FULL WORKSPACE ARCHIVE</p><h2>完整 ZIP 备份与恢复</h2></div><span class="pill pill-green">Workspace V5</span></div>
+      <p class="muted">兼容 V21.2.10 的 ZIP32 无压缩归档格式，包含 manifest.json、工作区快照和被笔记正文引用的图片/附件二进制。导入会校验 ZIP 目录、每个文件的 CRC32、清单、附件路径、文件大小和工作区媒体引用。</p>
+      <div class="button-row">
+        <button class="button button-primary" :disabled="zipBusy || busy || store.legacyUpdateAvailable || store.recoveryRequired" @click="exportFullZip">{{ zipBusy ? '正在处理…' : '导出完整 ZIP 备份' }}</button>
+        <label class="button button-secondary file-button" :class="{ 'is-disabled': zipBusy || busy }">导入完整 ZIP<input type="file" accept="application/zip,.zip" :disabled="zipBusy || busy" @change="importFullZip"></label>
+      </div>
+      <p v-if="zipProgress" class="small-note" role="status">{{ zipProgress }}</p>
+      <p class="small-note">单个附件最大 50 MiB，完整 ZIP 最大 512 MiB，附件数量最多 9,999。登录时，恢复的媒体会上传到当前账号的私有 Storage；未登录时写入本机 IndexedDB。导入前会先暂存附件，只有工作区并发校验和原子替换成功后才保留。</p>
+      <p class="small-note">恢复仅修改当前浏览器本地工作区，不会自动覆盖云端。恢复成功后如需云同步，请重新读取云端 revision 并人工确认推送。</p>
     </section>
 
     <section class="panel">
@@ -288,7 +364,7 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
         <p v-if="mediaInventory.entries.length > 8" class="small-note">仅展示前 8 项，共 {{ mediaInventory.entries.length }} 项。</p>
       </div>
       <p v-if="mediaInventoryError" class="error-panel" role="alert">{{ mediaInventoryError }}</p>
-      <p class="small-note">重要：本阶段只建立媒体资产盘点与统一访问边界，不提供自动清理。完整 ZIP 备份/恢复尚未迁移；请勿因为某个文件暂未被当前正文引用就手动删除它。</p>
+      <p class="small-note">重要：媒体资产盘点仍然只读，不会自动删除历史附件。建议先导出完整 ZIP 备份，再通过人工核查决定是否清理旧文件。</p>
     </section>
 
     <section class="panel">
@@ -324,6 +400,6 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
 
     <div v-if="notice" class="notice-panel" role="status">{{ notice }}</div>
     <div v-if="error" class="error-panel" role="alert">{{ error }}</div>
-    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>本阶段的新架构入口用于验证框架、数据迁移与云端协议。尚未迁入新组件的编辑器、媒体上传/清理、完整交易 CRUD、日历与高级筛选等功能，继续通过完整旧版工作台使用；旧版文件已随工程保留，并未删除。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
+    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点和完整 ZIP 备份/恢复。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
   </div>
 </template>

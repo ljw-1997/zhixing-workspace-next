@@ -1,0 +1,43 @@
+diff --git a/src/types/backup-archive.d.ts b/src/types/backup-archive.d.ts
+--- a/src/types/backup-archive.d.ts
++++ b/src/types/backup-archive.d.ts
+@@ -1,16 +1,16 @@
+-interface LegacyBackupArchiveFile {
+-  name: string;
+-  data: Blob | string | ArrayBuffer | Uint8Array;
+-}
++declare global {
++  interface LegacyBackupArchiveFile {
++    name: string;
++    data: Blob | string | ArrayBuffer | Uint8Array;
++  }
+ 
+-interface LegacyBackupArchiveApi {
+-  MAX_ARCHIVE_BYTES: number;
+-  createZip(files: LegacyBackupArchiveFile[]): Promise<Blob>;
+-  readZip(input: Blob | ArrayBuffer | Uint8Array): Promise<Map<string, Blob>>;
+-  safePath(path: string): string;
+-}
++  interface LegacyBackupArchiveApi {
++    MAX_ARCHIVE_BYTES: number;
++    createZip(files: LegacyBackupArchiveFile[]): Promise<Blob>;
++    readZip(input: Blob | ArrayBuffer | Uint8Array): Promise<Map<string, Blob>>;
++    safePath(path: string): string;
++  }
+ 
+-declare global {
+   var EmbeddedBackupArchive: LegacyBackupArchiveApi | undefined;
+ 
+   interface Window {
+diff --git a/src/domain/backup/workspace-backup-utils.d.mts b/src/domain/backup/workspace-backup-utils.d.mts
+--- a/src/domain/backup/workspace-backup-utils.d.mts
++++ b/src/domain/backup/workspace-backup-utils.d.mts
+@@ -32,7 +32,7 @@
+   files: Map<string, Blob>,
+   expectedReferences: string[],
+ ): FullBackupValidationResult;
+-export function rewriteWorkspaceBackupMediaReferences<T extends { notes: Array<{ content: string; [key: string]: unknown }> }>(
++export function rewriteWorkspaceBackupMediaReferences<T extends { notes: Array<{ content: string }> }>(
+   workspace: T,
+   referenceMap: Map<string, string>,
+ ): T;
