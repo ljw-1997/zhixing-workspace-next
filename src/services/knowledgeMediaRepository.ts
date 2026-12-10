@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../infrastructure/supabase/client';
+import { createPrivateMediaSignedUrl, uploadPrivateMediaObject } from '../infrastructure/supabase/mediaStorage';
 import { collectAdditionalProtectedMediaReferences } from './mediaReferenceSafety';
 import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
 import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
@@ -115,13 +116,6 @@ function fileExtension(fileName: string): string {
   return String(fileName || '').toLowerCase().match(/\.([a-z0-9]{1,10})$/)?.[1] || '';
 }
 
-function safeStorageExtension(file: File, mime: string): string {
-  const extension = fileExtension(file.name);
-  if (extension && MIME_BY_EXTENSION[extension] === mime) return extension;
-  const fallback = Object.entries(MIME_BY_EXTENSION).find(([, value]) => value === mime)?.[0];
-  return fallback || 'bin';
-}
-
 function normalizeMime(file: File, kind: 'image' | 'attachment'): string {
   const browserMime = String(file.type || '').toLowerCase().split(';')[0].trim();
   const extensionMime = MIME_BY_EXTENSION[fileExtension(file.name)] || '';
@@ -133,11 +127,6 @@ function normalizeMime(file: File, kind: 'image' | 'attachment'): string {
     throw new Error('附件类型不受支持。支持 PDF、文本、CSV、Markdown、JSON、ZIP、Office 文档和常见位图。');
   }
   return mime;
-}
-
-function createUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  throw new Error('当前浏览器无法生成安全附件标识，请升级浏览器后重试。');
 }
 
 export interface UploadedKnowledgeMedia {
@@ -162,16 +151,17 @@ export async function uploadKnowledgeMedia(file: File, kind: 'image' | 'attachme
     const { data, error } = await client.auth.getUser();
     if (error) throw error;
     if (data.user) {
-      const path = `${data.user.id}/${createUuid()}.${safeStorageExtension(file as File, mime)}`;
-      const { error: uploadError } = await client.storage.from(BUCKET).upload(path, file, {
-        cacheControl: '3600', upsert: false, contentType: mime,
-      });
-      // A signed-in upload failure is surfaced. Silently falling back to local
-      // storage would create a mixed workspace whose cloud copy cannot resolve.
-      if (uploadError) throw uploadError;
-      const reference = `supabase-storage://${BUCKET}/${path}`;
-      leaseKnowledgeMediaReferences([reference]);
-      return { reference, mime, name, size: file.size, newlyCreated: true };
+      // The shared transport enforces owner scoping and verifies an existing
+      // deterministic path byte-for-byte before it can be reused.
+      const uploaded = await uploadPrivateMediaObject(file, { name, mime });
+      leaseKnowledgeMediaReferences([uploaded.reference]);
+      return {
+        reference: uploaded.reference,
+        mime,
+        name,
+        size: file.size,
+        newlyCreated: uploaded.newlyCreated,
+      };
     }
   }
   const store = getLocalMediaStore();
@@ -203,23 +193,16 @@ export async function resolveKnowledgeMediaReference(reference: string, download
   if (reference.startsWith('indexeddb-media://')) {
     return getLocalMediaStore().getObjectUrl(reference);
   }
-  const match = CLOUD_REFERENCE.exec(reference);
-  if (!match) throw new Error('云端附件引用格式无效。');
-  const [, ownerId, objectName] = match;
-  const client = await getSupabaseClient();
-  if (!client) throw new Error('尚未配置 Supabase，无法读取云端附件。');
-  const { data: userData, error: userError } = await client.auth.getUser();
-  if (userError) throw userError;
-  if (!userData.user || userData.user.id !== ownerId) throw new Error('当前登录用户无权访问此附件。');
+  if (!CLOUD_REFERENCE.test(reference)) throw new Error('云端附件引用格式无效。');
   const cacheKey = `${reference}|${downloadName || ''}`;
   const cached = signedUrlCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now() + 30_000) return cached.url;
-  const path = `${ownerId}/${objectName}`;
-  const { data, error } = await client.storage.from(BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS, downloadName ? { download: downloadName } : undefined);
-  if (error) throw error;
-  if (!data?.signedUrl) throw new Error('Supabase Storage 未返回有效的签名链接。');
-  signedUrlCache.set(cacheKey, { url: data.signedUrl, expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 });
-  return data.signedUrl;
+  const signedUrl = await createPrivateMediaSignedUrl(reference, {
+    expiresInSeconds: SIGNED_URL_TTL_SECONDS,
+    ...(downloadName ? { downloadName } : {}),
+  });
+  signedUrlCache.set(cacheKey, { url: signedUrl, expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 });
+  return signedUrl;
 }
 
 export async function downloadKnowledgeMedia(reference: string, fileName: string): Promise<void> {
