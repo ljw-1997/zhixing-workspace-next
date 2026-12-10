@@ -12,6 +12,7 @@ export function isMediaUuid(value: unknown): value is string;
 export function getStableLocalMediaId(reference: unknown): string | null;
 export function parsePrivateMediaReference(reference: unknown): ParsedPrivateMediaReference | null;
 export function normalizePrivateMediaMime(value: unknown, fallback?: string): string;
+export function isSupportedPrivateMediaMime(value: unknown): boolean;
 export function getPrivateMediaExtension(mime: unknown, fileName?: string): string;
 export function buildPrivateMediaObjectPath(ownerId: string, objectId: string, mime: string, fileName?: string): string;
 export function createPrivateMediaReference(ownerId: string, objectName: string): string;
