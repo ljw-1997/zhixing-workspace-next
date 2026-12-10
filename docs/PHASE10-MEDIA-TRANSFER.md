@@ -23,7 +23,7 @@
 - 上传始终使用 `upsert: false`。对象 ID 可由调用方提供稳定 UUID；遇到网络错误或对象已存在时，只有在列表确认对象存在并下载后完成分块逐字节比较，才可判定为已上传/可复用。不会只凭文件名或大小认定相同。
 - 下载与签名 URL 必须属于当前登录用户。签名 URL 默认 1 小时，并限制最大 1 小时。
 - 新旧工作区媒体引用协议保持不变：`indexeddb-media://<uuid>` 与 `supabase-storage://knowledge-media/<owner-uuid>/<object-name>`。
-- 当前切片不调用 Storage `.remove()`，不执行 Storage 清理，不修改 Supabase Schema、Bucket、RLS 或现有云端数据。
+- Phase 10.1–10.3 不调用 Storage `.remove()`，不执行 Storage 清理，不修改 Supabase Schema、Bucket、RLS 或现有云端数据。
 
 ## Phase 10.2 — Vue 媒体感知手动推送
 
@@ -52,7 +52,7 @@
 
 ## 后续切片顺序
 
-- **Phase 10.3：** 统一云端恢复时的媒体 staging、引用重写和本地 IndexedDB 保存，保证中途失败可以回滚且不丢失原对象。
+- **Phase 10.3：** 已交付云端恢复前旧媒体引用迁移：先准备/上传 data URL 或可读取的本地 IndexedDB 媒体，再以远端 revision CAS 更新云端行，复查 revision 后才应用本地快照。缺失的本地原附件、其他所有者的 Storage 引用和并发变化均 fail closed；应用本地工作区仍通过 fingerprint CAS + Recovery snapshot。
 - **Phase 10.4：** 在两套客户端通过多标签页、多设备、断网、CAS 冲突和恢复测试后，再评估旧版媒体同步代码退役；清理/删除仍需单独授权和二次复检。
 
 ## 验收
