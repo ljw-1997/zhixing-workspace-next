@@ -1,0 +1,95 @@
+diff --git a/src/services/mediaRepository.ts b/src/services/mediaRepository.ts
+--- a/src/services/mediaRepository.ts
++++ b/src/services/mediaRepository.ts
+@@ -4,5 +4,5 @@ import {
+ } from '../domain/knowledge/knowledge-utils.mjs';
+ import { summarizeMediaInventory } from '../domain/media/media-utils.mjs';
+ import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
+-import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getWorkspaceRow, listRecoverySnapshots } from '../infrastructure/db/workspaceRepository';
+ import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
+@@ -178,6 +178,20 @@ export async function inspectMediaRepository(): Promise<MediaInventoryReport> {
+   } catch {
+     issues.push('无法读取当前 IndexedDB 工作区，媒体引用扫描不完整。');
+   }
++
++  try {
++    const snapshots = await listRecoverySnapshots();
++    snapshots.forEach((snapshot, index) => {
++      try {
++        const state = JSON.parse(snapshot.raw) as { notes?: unknown };
++        addNoteContents(state.notes, references, issues, `本地恢复快照 ${index + 1}`);
++      } catch {
++        issues.push(`本地恢复快照 ${snapshot.id} 不是有效 JSON，媒体引用扫描不完整。`);
++      }
++    });
++  } catch {
++    issues.push('无法读取 Dexie 恢复快照，媒体引用扫描不完整。');
++  }
+ 
+   try { collectStorageReferences(references, issues); }
+   catch { issues.push('读取媒体引用相关浏览器存储时发生异常，媒体引用扫描不完整。'); }
+diff --git a/src/services/knowledgeMediaRepository.ts b/src/services/knowledgeMediaRepository.ts
+--- a/src/services/knowledgeMediaRepository.ts
++++ b/src/services/knowledgeMediaRepository.ts
+@@ -1,4 +1,5 @@
+ import { getSupabaseClient } from '../infrastructure/supabase/client';
++import { collectAdditionalProtectedMediaReferences } from './mediaReferenceSafety';
+ import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
+ import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
+ import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+@@ -54,6 +54,9 @@ async function collectLiveMediaReferences(): Promise<Set<string>> {
+     const entries = JSON.parse(undo) as Array<{ note?: { content?: string } }>;
+     if (Array.isArray(entries)) entries.forEach((entry) => collectKnowledgeMediaReferences(String(entry?.note?.content || '')).forEach((reference) => live.add(reference)));
+   }
++  // Recovery snapshots, the remote workspace and active editor drafts are
++  // additional ownership roots; any unreadable source aborts cleanup safely.
++  (await collectAdditionalProtectedMediaReferences()).forEach((reference) => live.add(reference));
+   const now = Date.now();
+   for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+     const key = localStorage.key(index);
+diff --git a/src/views/SettingsView.vue b/src/views/SettingsView.vue
+--- a/src/views/SettingsView.vue
++++ b/src/views/SettingsView.vue
+@@ -15,4 +15,5 @@
+ import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
+ import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
++import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
+ import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+ import type { User } from '@supabase/supabase-js';
+@@ -367,5 +367,7 @@
+       <p class="small-note">重要：媒体资产盘点仍然只读，不会自动删除历史附件。建议先导出完整 ZIP 备份，再通过人工核查决定是否清理旧文件。</p>
+     </section>
+ 
++    <CloudMediaInventory :owner-id="user?.id || ''" />
++
+     <section class="panel">
+       <div class="panel-heading"><div><p class="eyebrow">SUPABASE PROJECT</p><h2>云端连接配置</h2></div><span class="pill" :class="configured ? 'pill-green' : 'pill-muted'">{{ configured ? '已配置' : '未配置' }}</span></div>
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 0ab4574..02ce2de 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -55,17 +55,19 @@
+ 
+ ## 四、为什么保留旧版运行时
+ 
+-旧版富文本编辑器、媒体去重、附件生命周期和同步重试仍有较多边界行为，因此完整旧版运行文件继续作为兼容模块保留。新版 ZIP 备份/恢复界面已迁移到 Vue，但复用 `public/legacy/backup-archive.js` 中经过回归验证的 ZIP32 编解码器，避免引入第二套归档实现。新旧应用运行在同一 origin 下，共享 localStorage、IndexedDB 和 Supabase auth session；新设置页保存 Supabase 配置时会同步写入旧版配置键。
++旧版富文本编辑器、媒体去重、自动回收和同步重试仍有较多边界行为，因此完整旧版运行文件继续作为兼容模块保留。新版 ZIP 备份/恢复界面已迁移到 Vue，但复用 `public/legacy/backup-archive.js` 中经过回归验证的 ZIP32 编解码器，避免引入第二套归档实现。新旧应用运行在同一 origin 下，共享 localStorage、IndexedDB 和 Supabase auth session；新设置页保存 Supabase 配置时会同步写入旧版配置键。
++
++阶段八增加当前用户私有 Bucket 的云端只读盘点。扫描只调用 Storage `.list()` 和工作区 SELECT，联合本地/云端状态、Dexie 恢复快照、撤销数据、编辑器草稿及活动租约；没有上传、移动或删除 API。引用保护源有任何一项不可读时，扫描不把未匹配对象列为待复核候选。新版暂存附件回收 guard 也将恢复快照和远端工作区作为额外保护根。
+ 
+ ## 五、下一阶段迁移次序
+ 
+ 1. 领域命令层与表单校验：记录、资源、记账 CRUD。
+ 2. Tiptap 编辑器：实现当前旧版工具矩阵的逐项 parity test，再切换笔记编辑入口。
+-3. Media Repository：先建立共享 IndexedDB 媒体库的强类型适配器与只读引用盘点；已完成第一步。下一步再迁移 ZIP 备份/恢复与完整引用回收。
+-4. ZIP 备份：复用既有 ZIP32 编解码器，将清单、媒体引用、暂存恢复和并发保护迁移到 Vue 设置页；已完成。历史媒体自动垃圾回收仍未迁移。
++3. Media Repository：已建立共享 IndexedDB 媒体库适配器、本地只读盘点、云端只读盘点及恢复快照保护。自动媒体回收和云端孤儿删除仍未迁移。
++4. ZIP 备份：复用既有 ZIP32 编解码器，将清单、媒体引用、暂存恢复和并发保护迁移到 Vue 设置页；已完成。
+ 5. Sync Coordinator：统一旧版/新组件写入通知，保持单向快照、revision CAS、草稿冲突保护和重试退避。
+ 6. 逐模块切换新入口；每个模块需通过原版对照测试和 Playwright e2e 后才移除旧入口。
+ 
+ ## 六、目前没有宣称完成的事项
+ 
+-新架构已迁移日常记录、记账、资源收藏、知识库、共享媒体库盘点和完整 ZIP 备份/恢复。历史媒体自动回收、Supabase Storage 孤儿对象清理与高级同步协调仍由 `public/legacy/` 承接。媒体盘点仍为只读，不会将“未发现引用”自动解释为可安全删除。
++新架构已迁移日常记录、记账、资源收藏、知识库、本地与云端只读媒体盘点和完整 ZIP 备份/恢复。历史媒体自动回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由 `public/legacy/` 承接。媒体盘点只提供“未发现引用、待人工复核”，不会自动删除对象。

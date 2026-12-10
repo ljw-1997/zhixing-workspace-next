@@ -14,6 +14,7 @@ import {
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
 import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
+import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import type { User } from '@supabase/supabase-js';
 
@@ -366,6 +367,8 @@ onBeforeUnmount(() => { if (unsubscribe.value) void unsubscribe.value(); });
       <p v-if="mediaInventoryError" class="error-panel" role="alert">{{ mediaInventoryError }}</p>
       <p class="small-note">重要：媒体资产盘点仍然只读，不会自动删除历史附件。建议先导出完整 ZIP 备份，再通过人工核查决定是否清理旧文件。</p>
     </section>
+
+    <CloudMediaInventory :owner-id="user?.id || ''" />
 
     <section class="panel">
       <div class="panel-heading"><div><p class="eyebrow">SUPABASE PROJECT</p><h2>云端连接配置</h2></div><span class="pill" :class="configured ? 'pill-green' : 'pill-muted'">{{ configured ? '已配置' : '未配置' }}</span></div>

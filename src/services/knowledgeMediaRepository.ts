@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../infrastructure/supabase/client';
+import { collectAdditionalProtectedMediaReferences } from './mediaReferenceSafety';
 import { collectKnowledgeMediaReferences, MAX_KNOWLEDGE_MEDIA_BYTES, isKnowledgeMediaReference } from '../domain/knowledge/knowledge-utils.mjs';
 import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
@@ -55,6 +56,9 @@ async function collectLiveMediaReferences(): Promise<Set<string>> {
     const entries = JSON.parse(undo) as Array<{ note?: { content?: string } }>;
     if (Array.isArray(entries)) entries.forEach((entry) => collectKnowledgeMediaReferences(String(entry?.note?.content || '')).forEach((reference) => live.add(reference)));
   }
+  // Recovery snapshots, the remote workspace and active editor drafts are
+  // additional ownership roots; any unreadable source aborts cleanup safely.
+  (await collectAdditionalProtectedMediaReferences()).forEach((reference) => live.add(reference));
   const now = Date.now();
   for (let index = localStorage.length - 1; index >= 0; index -= 1) {
     const key = localStorage.key(index);

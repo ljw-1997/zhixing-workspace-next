@@ -4,7 +4,7 @@ import {
 } from '../domain/knowledge/knowledge-utils.mjs';
 import { summarizeMediaInventory } from '../domain/media/media-utils.mjs';
 import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
-import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
+import { getWorkspaceRow, listRecoverySnapshots } from '../infrastructure/db/workspaceRepository';
 import { getLocalMediaStore } from '../infrastructure/media/legacyMediaStore';
 
 const LOCAL_LEASE_PREFIX = 'embedded-lab-media-lease-v1:';
@@ -176,6 +176,20 @@ export async function inspectMediaRepository(): Promise<MediaInventoryReport> {
     if (row) addNoteContents(row.state.notes, references, issues, '当前工作区');
   } catch {
     issues.push('无法读取当前 IndexedDB 工作区，媒体引用扫描不完整。');
+  }
+
+  try {
+    const snapshots = await listRecoverySnapshots();
+    snapshots.forEach((snapshot, index) => {
+      try {
+        const state = JSON.parse(snapshot.raw) as { notes?: unknown };
+        addNoteContents(state.notes, references, issues, `本地恢复快照 ${index + 1}`);
+      } catch {
+        issues.push(`本地恢复快照 ${snapshot.id} 不是有效 JSON，媒体引用扫描不完整。`);
+      }
+    });
+  } catch {
+    issues.push('无法读取 Dexie 恢复快照，媒体引用扫描不完整。');
   }
 
   try { collectStorageReferences(references, issues); }

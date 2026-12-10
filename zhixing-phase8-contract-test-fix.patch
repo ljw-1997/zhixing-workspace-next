@@ -1,0 +1,22 @@
+diff --git a/tests/cloud-media-service-contract.test.mjs b/tests/cloud-media-service-contract.test.mjs
+--- a/tests/cloud-media-service-contract.test.mjs
++++ b/tests/cloud-media-service-contract.test.mjs
+@@ -5,7 +5,7 @@
+ const service = await readFile(new URL('../src/services/cloudMediaRepository.ts', import.meta.url), 'utf8');
+ const component = await readFile(new URL('../src/components/settings/CloudMediaInventory.vue', import.meta.url), 'utf8');
+ const safety = await readFile(new URL('../src/services/mediaReferenceSafety.ts', import.meta.url), 'utf8');
+-const mediaRepositoryPatch = await readFile(new URL('../phase8-update.patch', import.meta.url), 'utf8');
++const mediaRepository = await readFile(new URL('../src/services/mediaRepository.ts', import.meta.url), 'utf8');
+ 
+ test('cloud inventory includes both local and remote workspace snapshots', () => {
+   assert.match(service, /getWorkspaceRow\(\)/);
+@@ -40,7 +40,8 @@
+   assert.match(safety, /embedded-lab-delete-undo-v1/);
+   assert.match(safety, /data-rich-editor/);
+   assert.match(safety, /格式异常的稳定附件引用/);
+-  assert.match(mediaRepositoryPatch, /listRecoverySnapshots/);
++  assert.match(mediaRepository, /listRecoverySnapshots\(\)/);
++  assert.match(mediaRepository, /本地恢复快照/);
+ });
+ 
+ test('read-only cloud inventory does not expose object mutation APIs', () => {
