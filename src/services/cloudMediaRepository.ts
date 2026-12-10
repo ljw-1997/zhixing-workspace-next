@@ -466,6 +466,7 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
   }
 
   const scanComplete = issues.length === 0;
+  const listedObjectPaths = new Set(objects.map((object) => object.path));
   const summary = summarizeCloudMediaInventory({ objects, referenceCounts, scanComplete });
   const entries: CloudMediaInventoryEntry[] = summary.entries.map((entry) => ({
     ...entry,
