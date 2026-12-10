@@ -71,3 +71,8 @@ Vue Views
 ## 六、目前没有宣称完成的事项
 
 新架构已迁移日常记录、记账、资源收藏、知识库、本地与云端只读媒体盘点和完整 ZIP 备份/恢复。历史媒体自动回收、Supabase Storage 孤儿对象清理/重试及高级同步协调仍由 `public/legacy/` 承接。媒体盘点只提供“未发现引用、待人工复核”，不会自动删除对象。
+
+
+## 七、Sync Coordinator（阶段九）
+
+应用级 workspaceSyncCoordinator 统一新版 Realtime / revision 轮询、跨标签页变化感知和有限重试；本地写入仍由 Dexie 原子事务与 fingerprint 控制。新版推送/拉取仍需用户明确操作，不自动覆盖云端。旧版 V21.2.10 的媒体同步协议完整保留；共享 localStorage 快照只有在旧版内存、dirty、上传状态与草稿均可验证为干净时才接收，否则进入 external-change 并冻结写入，要求先导出草稿再刷新。本阶段不修改 Supabase Schema、RLS 或 Storage 对象。

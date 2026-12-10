@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
       <div v-if="formOpen" class="records-modal-backdrop" @click.self="closeForm">
         <section class="records-modal" role="dialog" aria-modal="true" :aria-label="formMode === 'create' ? '新增日常记录' : '编辑日常记录'">
           <header class="records-modal-head"><div><span class="overline">DAILY LOG</span><h2>{{ formMode === 'create' ? '新增记录' : '编辑记录' }}</h2><p>填写领域、日期、投入时间与记录内容。</p></div><button type="button" class="records-icon-button" aria-label="关闭" :disabled="saving" @click="closeForm">×</button></header>
-          <form class="records-form" @submit.prevent="submitForm">
+          <form data-workspace-draft="true" class="records-form" @submit.prevent="submitForm">
             <label class="records-field records-field-full">记录标题 <b>*</b><input v-model="form.title" type="text" required maxlength="120" placeholder="例如：梳理本周项目计划" /></label>
             <div class="records-form-row">
               <label class="records-field">所属领域<select v-model="form.domain"><option value="工作">工作</option><option value="学习">学习</option><option value="生活">生活</option></select></label>

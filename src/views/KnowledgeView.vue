@@ -240,7 +240,7 @@ const settingsHref = `${import.meta.env.BASE_URL}#/settings`;
     <div v-if="isFormOpen" class="knowledge-modal-backdrop" @click.self="closeDialog">
       <section class="knowledge-edit-modal" role="dialog" aria-modal="true" :aria-label="dialog === 'create' ? '新增知识卡片' : '编辑知识卡片'">
         <header class="knowledge-modal-head"><div><span class="overline">KNOWLEDGE NOTE</span><h2>{{ dialog === 'create' ? '新建知识卡片' : '编辑知识卡片' }}</h2><p>标题和分类用于整理与检索，正文支持富文本及媒体附件。</p></div><button type="button" class="modal-close" aria-label="关闭" :disabled="busy || mediaUploading" @click="closeDialog">×</button></header>
-        <form class="knowledge-edit-form" @submit.prevent="saveNote">
+        <form data-workspace-draft="true" class="knowledge-edit-form" @submit.prevent="saveNote">
           <label>标题 <span>*</span><input v-model="draft.title" required maxlength="160" placeholder="例如：项目复盘的五个关键问题" /></label>
           <label>分类 / 标签<input v-model="draft.category" maxlength="80" placeholder="例如：方法、项目复盘、排错经验" /></label>
           <div class="knowledge-editor-label">正文与格式 <span>*</span></div>

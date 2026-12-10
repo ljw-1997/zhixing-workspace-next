@@ -6,7 +6,7 @@ import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
 import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
-import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
+import { bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, replaceWorkspaceIfFingerprint, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
 export interface RecordInput {
@@ -367,16 +367,31 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } finally { loading.value = false; }
   }
 
-  async function applyRemote(state: unknown) {
+  async function applyRemote(state: unknown, expectedFingerprint?: string | null) {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+    if (legacyUpdateAvailable.value) {
+      throw new Error('检测到另一个标签页或旧版工作台有尚未处理的更新。请先导入并检查最新快照，再应用云端版本。');
+    }
+    const normalized = normalizeWorkspace(state, { strict: true }) as WorkspaceV5;
+    const baseline = expectedFingerprint === undefined
+      ? (await getWorkspaceRow())?.fingerprint ?? null
+      : expectedFingerprint;
     loading.value = true;
     error.value = '';
     try {
-      workspace.value = await applyRemoteSnapshot(state);
-      source.value = 'remote-pull';
+      const row = await replaceWorkspaceIfFingerprint(
+        normalized,
+        'remote-pull',
+        baseline,
+        '应用云端工作区之前的自动恢复快照',
+        baseline === null ? undefined : () => assertLegacyMirrorMatches(baseline),
+      );
+      updateFromRow(row);
       legacyUpdateAvailable.value = false;
       recoveryRequired.value = false;
-      await loadSavedRow();
-      mirrorLegacyWorkspace(workspace.value);
+      mirrorLegacyWorkspace(row.state);
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
@@ -387,6 +402,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       error.value = (cause as Error).message;
       throw cause;
     } finally { loading.value = false; }
+  }
+
+  function markExternalWorkspaceUpdate(reason = '检测到另一个标签页或旧版工作台更新了共享工作区。为防止覆盖，本页已暂停编辑；请先导入并检查最新快照。') {
+    legacyUpdateAvailable.value = true;
+    error.value = reason;
   }
 
   async function restoreFromFullZip(candidate: unknown, expectedFingerprint: string | null): Promise<WorkspaceV5> {
@@ -910,7 +930,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, applyRemote, restoreFromFullZip,
+    init, refreshFromLegacy, importJson, applyRemote, markExternalWorkspaceUpdate, restoreFromFullZip,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
