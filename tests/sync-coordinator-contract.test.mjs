@@ -95,7 +95,7 @@ test('legacy bridge only adopts a clean, verifiable shared snapshot', () => {
   assert.match(legacySync, /!dirty[\s\S]*!pushInFlight[\s\S]*!inFlightUpload[\s\S]*!hasDraft/);
   assert.match(legacySync, /adapter\.applyRemoteState\(incoming\)/);
   assert.match(legacySync, /externalWorkspaceUpdatePending \|\| status\.mode === 'external-change'/);
-  assert.match(legacyApp, /if\(externalWorkspaceUpdatePending\)[\s\S]*return false/);
+  assert.match(legacyApp, /if\(typeof externalWorkspaceUpdatePending!==['\"]undefined['\"]&&externalWorkspaceUpdatePending\)[\s\S]*return false/);
   assert.match(legacyApp, /setExternalWorkspaceUpdatePending:value=>/);
 });
 
