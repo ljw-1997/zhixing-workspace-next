@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { WorkspaceV5, DailyRecord, RecordDomain } from '../domain/workspace/types';
+import type { WorkspaceV5, DailyRecord, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
 import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
+import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
@@ -23,6 +24,16 @@ export interface RecordUndoEntry {
   index: number;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface LedgerTransactionInput {
+  type: LedgerType;
+  date: string;
+  personId: string;
+  amount: string | number;
+  itemName: string;
+  categoryId: string;
+  note?: string;
 }
 
 const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
@@ -324,10 +335,211 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return restored;
   }
 
+  async function createLedgerTransaction(input: LedgerTransactionInput): Promise<LedgerTransaction> {
+    const clean = normalizeLedgerTransactionInput(input);
+    const now = new Date().toISOString();
+    const transaction = await commitMutation((draft) => {
+      const person = draft.ledgerPeople.find((entry) => entry.id === clean.personId);
+      if (!person) throw new Error('所选记账人已不存在，请刷新后重新选择。');
+      const category = draft.ledgerCategories.find((entry) => entry.id === clean.categoryId);
+      if (!category || category.type !== clean.type) throw new Error('请选择与收支类型相符的类别。');
+      let catalogItem = clean.itemName.length <= 100
+        ? draft.ledgerItems.find((entry) => entry.type === clean.type
+          && entry.categoryId === category.id
+          && entry.name.trim().toLocaleLowerCase() === clean.itemName.toLocaleLowerCase())
+        : undefined;
+      if (!catalogItem && clean.itemName.length <= 100) {
+        catalogItem = {
+          id: createId('ledger-item'), name: clean.itemName, type: clean.type,
+          categoryId: category.id, categoryName: category.name, createdAt: now,
+        };
+        draft.ledgerItems.push(catalogItem);
+      }
+      const next: LedgerTransaction = {
+        id: createId('ledger-tx'), date: clean.date, type: clean.type, amountCents: clean.amountCents,
+        personId: person.id, personName: person.name,
+        itemId: catalogItem?.id || '', itemName: clean.itemName,
+        categoryId: category.id, categoryName: category.name, note: clean.note,
+        createdAt: now, updatedAt: now,
+      };
+      draft.ledgerTransactions.push(next);
+      return next;
+    });
+    return transaction;
+  }
+
+  async function updateLedgerTransaction(
+    id: string,
+    input: LedgerTransactionInput,
+    expectedTransaction?: LedgerTransaction,
+  ): Promise<LedgerTransaction> {
+    const clean = normalizeLedgerTransactionInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const index = draft.ledgerTransactions.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这笔交易已不存在，请刷新列表后重试。');
+      const current = draft.ledgerTransactions[index];
+      if (expectedTransaction && JSON.stringify(current) !== JSON.stringify(expectedTransaction)) {
+        throw new Error('这笔交易已在其他页面或标签页中发生变化。为避免覆盖，请重新打开最新交易再编辑。');
+      }
+      const person = draft.ledgerPeople.find((entry) => entry.id === clean.personId);
+      if (!person) throw new Error('所选记账人已不存在，请刷新后重新选择。');
+      const category = draft.ledgerCategories.find((entry) => entry.id === clean.categoryId);
+      if (!category || category.type !== clean.type) throw new Error('请选择与收支类型相符的类别。');
+      let catalogItem = clean.itemName.length <= 100
+        ? draft.ledgerItems.find((entry) => entry.type === clean.type
+          && entry.categoryId === category.id
+          && entry.name.trim().toLocaleLowerCase() === clean.itemName.toLocaleLowerCase())
+        : undefined;
+      if (!catalogItem && clean.itemName.length <= 100) {
+        catalogItem = {
+          id: createId('ledger-item'), name: clean.itemName, type: clean.type,
+          categoryId: category.id, categoryName: category.name, createdAt: now,
+        };
+        draft.ledgerItems.push(catalogItem);
+      }
+      const next: LedgerTransaction = {
+        id: current.id, date: clean.date, type: clean.type, amountCents: clean.amountCents,
+        personId: person.id, personName: person.name,
+        itemId: catalogItem?.id || '', itemName: clean.itemName,
+        categoryId: category.id, categoryName: category.name, note: clean.note,
+        ...(current.createdAt ? { createdAt: current.createdAt } : { createdAt: now }),
+        updatedAt: now,
+      };
+      draft.ledgerTransactions[index] = next;
+      return next;
+    });
+  }
+
+  async function deleteLedgerTransaction(id: string): Promise<void> {
+    await commitMutation((draft) => {
+      const index = draft.ledgerTransactions.findIndex((entry) => entry.id === id);
+      if (index < 0) throw new Error('这笔交易已不存在。');
+      draft.ledgerTransactions.splice(index, 1);
+    });
+  }
+
+  async function saveLedgerPerson(id: string | null, inputName: string): Promise<LedgerPerson> {
+    const name = normalizeLedgerPersonName(inputName);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const duplicate = draft.ledgerPeople.find((entry) => entry.id !== id
+        && entry.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase());
+      if (duplicate) throw new Error('该记账人已存在。');
+      if (id) {
+        const current = draft.ledgerPeople.find((entry) => entry.id === id);
+        if (!current) throw new Error('这位记账人已不存在。');
+        const next = { ...current, name };
+        const index = draft.ledgerPeople.findIndex((entry) => entry.id === id);
+        draft.ledgerPeople[index] = next;
+        // Ledger transactions intentionally retain personName as a historical snapshot.
+        return next;
+      }
+      const next: LedgerPerson = { id: createId('ledger-person'), name, createdAt: now };
+      draft.ledgerPeople.push(next);
+      return next;
+    });
+  }
+
+  async function deleteLedgerPerson(id: string): Promise<void> {
+    await commitMutation((draft) => {
+      const person = draft.ledgerPeople.find((entry) => entry.id === id);
+      if (!person) throw new Error('这位记账人已不存在。');
+      if (draft.ledgerTransactions.some((entry) => entry.personId === id)) {
+        throw new Error('该记账人已有历史记录，不能删除；可编辑名称或保留其历史归属。');
+      }
+      draft.ledgerPeople = draft.ledgerPeople.filter((entry) => entry.id !== id);
+    });
+  }
+
+  async function saveLedgerItem(
+    id: string | null,
+    input: { name: string; type: LedgerType; categoryId: string },
+  ): Promise<LedgerItem> {
+    const clean = normalizeLedgerItemInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const category = draft.ledgerCategories.find((entry) => entry.id === clean.categoryId);
+      if (!category || category.type !== clean.type) throw new Error('请选择与事项收支类型相符的默认类别。');
+      const duplicate = draft.ledgerItems.find((entry) => entry.id !== id
+        && entry.type === clean.type
+        && entry.name.trim().toLocaleLowerCase() === clean.name.toLocaleLowerCase());
+      if (duplicate) throw new Error('相同收支类型下已存在同名事项。');
+      if (id) {
+        const current = draft.ledgerItems.find((entry) => entry.id === id);
+        if (!current) throw new Error('该记账事项已不存在。');
+        const next = { ...current, ...clean, categoryName: category.name };
+        const index = draft.ledgerItems.findIndex((entry) => entry.id === id);
+        draft.ledgerItems[index] = next;
+        return next;
+      }
+      const next: LedgerItem = {
+        id: createId('ledger-item'), ...clean, categoryName: category.name, createdAt: now,
+      };
+      draft.ledgerItems.push(next);
+      return next;
+    });
+  }
+
+  async function deleteLedgerItem(id: string): Promise<void> {
+    await commitMutation((draft) => {
+      if (!draft.ledgerItems.some((entry) => entry.id === id)) throw new Error('该记账事项已不存在。');
+      // The template is optional; transactions preserve itemName/itemId snapshots independently.
+      draft.ledgerItems = draft.ledgerItems.filter((entry) => entry.id !== id);
+    });
+  }
+
+  async function saveLedgerCategory(
+    id: string | null,
+    input: { name: string; type: LedgerType; color: string },
+  ): Promise<LedgerCategory> {
+    const clean = normalizeLedgerCategoryInput(input);
+    const now = new Date().toISOString();
+    return commitMutation((draft) => {
+      const duplicate = draft.ledgerCategories.find((entry) => entry.id !== id
+        && entry.type === clean.type
+        && entry.name.trim().toLocaleLowerCase() === clean.name.toLocaleLowerCase());
+      if (duplicate) throw new Error('该收支类别已存在。');
+      if (id) {
+        const current = draft.ledgerCategories.find((entry) => entry.id === id);
+        if (!current) throw new Error('该收支类别已不存在。');
+        if (current.builtin) throw new Error('默认类别不能编辑。');
+        if (current.type !== clean.type && (
+          draft.ledgerTransactions.some((entry) => entry.categoryId === id)
+          || draft.ledgerItems.some((entry) => entry.categoryId === id)
+        )) throw new Error('该类别已有事项或历史记账，不能更改收支类型。');
+        const next = { ...current, ...clean };
+        const index = draft.ledgerCategories.findIndex((entry) => entry.id === id);
+        draft.ledgerCategories[index] = next;
+        return next;
+      }
+      const next: LedgerCategory = { id: createId('ledger-category'), ...clean };
+      draft.ledgerCategories.push(next);
+      return next;
+    });
+  }
+
+  async function deleteLedgerCategory(id: string): Promise<void> {
+    await commitMutation((draft) => {
+      const category = draft.ledgerCategories.find((entry) => entry.id === id);
+      if (!category) throw new Error('该收支类别已不存在。');
+      if (category.builtin) throw new Error('默认类别不能删除。');
+      if (draft.ledgerTransactions.some((entry) => entry.categoryId === id)
+        || draft.ledgerItems.some((entry) => entry.categoryId === id)) {
+        throw new Error('该类别仍被历史记账记录或事项模板使用，不能删除。');
+      }
+      draft.ledgerCategories = draft.ledgerCategories.filter((entry) => entry.id !== id);
+    });
+  }
+
+
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems,
     init, refreshFromLegacy, importJson, applyRemote,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
+    createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
+    saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
+    saveLedgerCategory, deleteLedgerCategory,
   };
 });
