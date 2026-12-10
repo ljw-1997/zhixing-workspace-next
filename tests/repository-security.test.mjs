@@ -35,3 +35,32 @@ test('media bucket is private and object paths are user scoped', async () => {
   assert.match(source, /public\s*=\s*false/i);
   assert.match(source, /storage\.foldername\(name\)/i);
 });
+
+test('workspace mutations reject stale IndexedDB snapshots and changed legacy mirrors', async () => {
+  const repository = await read('../src/infrastructure/db/workspaceRepository.ts');
+  const store = await read('../src/stores/workspace.ts');
+  assert.match(repository, /current\.fingerprint !== expectedFingerprint/);
+  assert.match(store, /workspaceFingerprint\(workspace\.value\)/);
+  assert.match(store, /assertLegacyMirrorMatches\(expectedFingerprint\)/);
+  assert.match(store, /legacyUpdateAvailable\.value = true/);
+  assert.match(store, /本次保存已停止/);
+});
+
+test('daily record edits retain optimistic snapshot protection and delete undo state', async () => {
+  const store = await read('../src/stores/workspace.ts');
+  assert.match(store, /JSON\.stringify\(current\) !== JSON\.stringify\(expectedRecord\)/);
+  assert.match(store, /RECORD_UNDO_WINDOW_MS = 10_000/);
+  assert.match(store, /sessionStorage\.setItem\(RECORD_UNDO_KEY/);
+  assert.match(store, /undoDeleteRecord/);
+});
+
+
+test('dashboard keeps weekly work-life summaries and domain-specific record shortcuts', async () => {
+  const dashboard = await read('../src/views/DashboardView.vue');
+  const records = await read('../src/views/RecordsView.vue');
+  assert.match(dashboard, /本周记录/);
+  assert.match(dashboard, /本周投入/);
+  assert.match(dashboard, /query: \{ create: domain\.name \}/);
+  assert.match(records, /route\.query\.create/);
+  assert.match(records, /form\.value\.domain = requestedDomain/);
+});

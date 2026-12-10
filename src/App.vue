@@ -52,6 +52,9 @@ onMounted(() => { void store.init(); });
           <b>工作区提示</b><p>{{ store.error }}</p>
           <a :href="legacyHref">打开旧版完整工作台</a>
         </div>
+        <div v-if="store.legacyMirrorError" class="error-panel" role="alert">
+          <b>兼容入口同步提示</b><p>{{ store.legacyMirrorError }}</p>
+        </div>
         <RouterView />
       </template>
       <footer class="app-footer"><span>知行台 · 新架构阶段一</span><span>Vue 3 · TypeScript · IndexedDB</span></footer>

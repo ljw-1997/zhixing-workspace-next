@@ -1,95 +1,89 @@
-# 知行台 · Vue 3 重构工程（阶段一）
+# 知行台 · Zhixing Workspace Next
 
-这是知行台 V21.2.10 的架构重构工程。当前交付完成了新工程骨架、旧版 V5 工作区 Schema 兼容、本地 IndexedDB 存储、迁移/恢复边界、Supabase Auth/工作区 revision 同步服务、设置页，以及 GitHub Pages 部署配置。
+知行台 V21.2.10 的渐进式重构工程。目标是在保留原有业务能力、数据 Schema 和媒体资产的前提下，迁移到 Vue 3 + TypeScript，并保持本地优先与 Supabase 多设备同步。
 
-> **阶段一不是全量功能迁移完成版。** 所有 V21.2.10 原版运行文件以 `public/legacy/` 原样保留，可从新工作台左侧「完整旧版工作台」进入。新 Vue 页面目前提供总览和只读列表；记录/资源/知识卡片编辑、富文本编辑器、图片和附件操作、完整记账 CRUD/统计、ZIP 媒体备份等高级交互尚未逐个迁入新 Vue 组件。重构期间这些功能继续由原版完整实现承接，避免功能缺口和双写。
+> **当前为渐进式迁移版本，不是旧版全部功能的一次性替换。** 新 Vue 版已接入本地数据层，并正在逐个承接业务模块。未迁移的新旧业务能力仍通过 `public/legacy/` 保持可用；在所有模块、附件、恢复和同步流程验收完成前，不要删除旧版入口或旧备份。
 
 ## 技术栈
 
-- Vue 3 + TypeScript + Vite
-- Vue Router + Pinia
-- Dexie / IndexedDB（本地结构化工作区）
-- Supabase JS、Auth、PostgreSQL RLS、Realtime、私有 Storage
-- Tiptap（下一阶段富文本编辑器迁移依赖）+ DOMPurify
-- Node.js test runner + Vitest（单元测试）
-- GitHub Actions + GitHub Pages
+- Vue 3、TypeScript、Vite
+- Pinia、Vue Router
+- Dexie / IndexedDB
+- Supabase Auth、PostgreSQL、Realtime、私有 Storage
+- Tiptap、DOMPurify
+- Node.js test runner、Vitest
+- GitHub Actions、GitHub Pages
 
-依赖使用精确版本号；首次安装后必须提交生成的 `package-lock.json`；GitHub Actions 强制使用 `npm ci`，没有 lockfile 时不会部署。
+依赖版本固定并提交 `package-lock.json`。CI 使用 `npm ci` 安装锁定依赖。
 
-## 目录
+## 当前迁移进度
 
-```text
-src/
-  app/                    路由与应用入口
-  domain/workspace/       Schema v5、领域模型、纯数据归一化
-  infrastructure/db/      Dexie 数据库与 Repository
-  infrastructure/supabase/公开配置与按需加载客户端
-  services/               旧数据迁移、备份、云端访问
-  stores/                 Pinia 工作区状态
-  views/                  新 Vue 页面
-  styles/                 全局样式
-public/legacy/             原 V21.2.10 完整前端兼容入口
-supabase/migrations/       已在新 Supabase 项目执行的版本化迁移
-supabase/sql/              工作区表、RLS、Storage 与可选容量 SQL
-supabase/functions/        可选容量监控 Edge Function
-supabase/tests/            RLS 冒烟 SQL
-legacy-tests/              原版回归用例快照
-tests/                     新架构测试
-```
+### 已迁移到 Vue
 
-## 本地运行
+- 总览（工作区统计与最近活动）。
+- 日常记录：月历、月份切换、日期跳转、领域筛选、统计、当天记录、详情、新增、编辑、删除及 10 秒撤销。
+- 本地数据通过 Dexie 事务写入，Schema v5 严格校验。
+- 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
+
+### 仍由旧版完整模块承接
+
+- 记账完整 CRUD、人员/类别/事项管理及高级统计。
+- 资源收藏新增、编辑、去重、标签生命周期等完整交互。
+- 知识库 Tiptap 富文本编辑体验、图片/附件上传、清理与预览。
+- 完整 ZIP 媒体备份/恢复、媒体迁移及高级同步管理。
+
+旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。
+
+详细记录见 [阶段状态](docs/PHASE1-STATUS.md) 和 [日常记录迁移说明](docs/PHASE2-RECORDS.md)。
+
+## 本地运行与检查
 
 要求 Node.js `>=22.12.0`。
 
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run build
+npm ci
 npm run dev
 ```
 
-第一次 `npm install` 会生成 `package-lock.json`，请将它一并提交。以后使用 `npm ci` 安装锁定依赖。
-
-### 测试
-
 ```bash
-# 新架构纯逻辑与安全契约测试 + Vitest
+npm run typecheck
 npm test
-
-# 原 V21.2.10 全部 Node 回归测试（在临时目录隔离执行）
 npm run test:legacy
-
-# 仅 Vitest
-npm run test:unit
+npm run build
 ```
 
-旧版浏览器回归脚本也保留在 `legacy-tests/`，需要 Python、Chromium/Playwright 或对应运行时；不是默认 npm test 的一部分。
+`npm run build` 会先运行 CSS 结构检查，再做 TypeScript 检查和 Vite 生产构建。GitHub Actions 也执行新架构测试、旧版回归测试与 Pages 部署。
+
+## Supabase 环境
+
+新项目 `zhixing`：
+
+- Project Ref：`aotkbnjdyhsvujlwwycs`
+- URL：`https://aotkbnjdyhsvujlwwycs.supabase.co`
+- 区域：Tokyo（`ap-northeast-1`）
+- PostgreSQL：17
+- 已部署 `embedded_learning_workspaces`、用户级 RLS、私有 `knowledge-media` Bucket、Realtime publication。
+
+前端只允许使用 Publishable / anon 公钥。严禁将 `service_role` 或 `sb_secret` 密钥放入浏览器、仓库或 Pages 构建变量。
+
+## 部署
+
+- [GitHub Pages / Supabase 部署指南](docs/DEPLOYMENT.md)
+- [架构设计](docs/ARCHITECTURE.md)
+
+Pages 仓库：<https://github.com/ljw-1997/zhixing-workspace-next>。
 
 ## 数据安全原则
 
-1. 工作区 Schema 先保持 V5 兼容；记账金额仍为整数分。
-2. 首次迁移旧 localStorage 前，先校验完整数据；损坏原文进入 IndexedDB recovery，不覆盖。
-3. 覆盖本地工作区前自动保存恢复快照。
-4. 导入 JSON 会校验 Schema 并保存本地快照；JSON 不包含媒体二进制。完整媒体备份仍使用旧版 ZIP。
-5. 云端推送必须带上已读取的 revision，使用 compare-and-swap；冲突不自动覆盖。
-6. 浏览器只使用 Supabase publishable/anon key，禁止 service_role / sb_secret key。
-7. 每张用户表启用 RLS；Storage Bucket 保持私有，路径第一段为当前用户 UUID。
-8. 新旧工程共用 Supabase URL/key 配置镜像及 Supabase 浏览器会话，旧版媒体工作流可以继续使用同一项目。
+1. 工作区继续兼容 V21.2.10 Schema v5；记账金额沿用整数分。
+2. 旧 localStorage 数据首次迁移前严格校验；损坏内容进入恢复保护，不覆盖。
+3. 全量替换本地工作区前自动保存恢复快照。
+4. 普通 JSON 备份不包含媒体二进制；完整媒体备份由 ZIP 管线承接。
+5. 云端推送使用 revision compare-and-swap，冲突不自动覆盖。
+6. 浏览器只使用 Supabase Publishable / anon key。
+7. 用户工作区和媒体对象由 RLS / Storage policy 隔离，媒体 Bucket 保持私有。
+8. 新版 IndexedDB 是新架构本地数据主存储；旧版 localStorage 仅作兼容镜像，不可把二者当作两个独立工作区同时编辑。
 
-## 当前交付状态
+## 验收原则
 
-详见 [`docs/PHASE1-STATUS.md`](docs/PHASE1-STATUS.md)。阶段一保持旧版完整功能不断档，新 Vue 页面并非全功能迁移完成版。
-
-## 新部署
-
-Supabase 新项目 `zhixing` 已实际初始化并验收：Project Ref 为 `aotkbnjdyhsvujlwwycs`，区域 `ap-northeast-1`（Tokyo），状态 `ACTIVE_HEALTHY`。两条迁移已应用，详见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) 和 `supabase/migrations/`。
-
-见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
-
-## 当前限制
-
-- 当前环境无法访问 npm registry，依赖下载失败，因此尚未在本执行环境完成 `npm install`、`vue-tsc` 和 Vite production build。项目依赖和构建脚本已经写入，必须在有 npm 网络的机器上运行 `npm install`、`npm run typecheck`、`npm test`、`npm run build` 后再发布。
-- 未自动创建 GitHub 仓库：当前已连接 GitHub 工具不提供 create repository 操作。
-- GitHub 新仓库尚未创建：当前已连接 GitHub 工具不提供创建空仓库操作，需要在 GitHub 网页创建后推送。
-- Supabase 项目 `zhixing` 已创建，数据库迁移、RLS、私有 Storage 和 Realtime 配置均已在线执行并核验；尚未使用真实 Auth 用户执行端到端登录/读写隔离冒烟测试。
+每个模块完成迁移后，先通过单元/集成测试，再通过 GitHub Actions 类型检查、旧版回归和生产构建；关键交互还要补充浏览器 E2E。只有所有模块、附件生命周期、备份恢复和多设备同步均验收后，才正式移除旧版兼容入口。

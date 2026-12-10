@@ -9,7 +9,8 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 test('all project CSS files have balanced blocks, brackets and strings', async () => {
   const result = await checkProjectCss(projectRoot);
-  assert.ok(result.filesChecked >= 2, `expected app and legacy CSS; checked ${result.filesChecked}`);
+  assert.ok(result.filesChecked >= 2, `expected app and legacy style sources; checked ${result.filesChecked}`);
+  assert.ok(result.stylesChecked >= 3, `expected global, legacy and Vue component styles; checked ${result.stylesChecked}`);
   assert.deepEqual(result.failures, []);
 });
 

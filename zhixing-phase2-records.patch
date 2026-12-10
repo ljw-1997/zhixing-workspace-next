@@ -1,0 +1,1547 @@
+--- a/README.md
++++ b/README.md
+@@ -1,95 +1,89 @@
+-# 知行台 · Vue 3 重构工程（阶段一）
++# 知行台 · Zhixing Workspace Next
+ 
+-这是知行台 V21.2.10 的架构重构工程。当前交付完成了新工程骨架、旧版 V5 工作区 Schema 兼容、本地 IndexedDB 存储、迁移/恢复边界、Supabase Auth/工作区 revision 同步服务、设置页，以及 GitHub Pages 部署配置。
++知行台 V21.2.10 的渐进式重构工程。目标是在保留原有业务能力、数据 Schema 和媒体资产的前提下，迁移到 Vue 3 + TypeScript，并保持本地优先与 Supabase 多设备同步。
+ 
+-> **阶段一不是全量功能迁移完成版。** 所有 V21.2.10 原版运行文件以 `public/legacy/` 原样保留，可从新工作台左侧「完整旧版工作台」进入。新 Vue 页面目前提供总览和只读列表；记录/资源/知识卡片编辑、富文本编辑器、图片和附件操作、完整记账 CRUD/统计、ZIP 媒体备份等高级交互尚未逐个迁入新 Vue 组件。重构期间这些功能继续由原版完整实现承接，避免功能缺口和双写。
++> **当前为渐进式迁移版本，不是旧版全部功能的一次性替换。** 新 Vue 版已接入本地数据层，并正在逐个承接业务模块。未迁移的新旧业务能力仍通过 `public/legacy/` 保持可用；在所有模块、附件、恢复和同步流程验收完成前，不要删除旧版入口或旧备份。
+ 
+ ## 技术栈
+ 
+-- Vue 3 + TypeScript + Vite
+-- Vue Router + Pinia
+-- Dexie / IndexedDB（本地结构化工作区）
+-- Supabase JS、Auth、PostgreSQL RLS、Realtime、私有 Storage
+-- Tiptap（下一阶段富文本编辑器迁移依赖）+ DOMPurify
+-- Node.js test runner + Vitest（单元测试）
+-- GitHub Actions + GitHub Pages
++- Vue 3、TypeScript、Vite
++- Pinia、Vue Router
++- Dexie / IndexedDB
++- Supabase Auth、PostgreSQL、Realtime、私有 Storage
++- Tiptap、DOMPurify
++- Node.js test runner、Vitest
++- GitHub Actions、GitHub Pages
+ 
+-依赖使用精确版本号；首次安装后必须提交生成的 `package-lock.json`；GitHub Actions 强制使用 `npm ci`，没有 lockfile 时不会部署。
++依赖版本固定并提交 `package-lock.json`。CI 使用 `npm ci` 安装锁定依赖。
+ 
+-## 目录
++## 当前迁移进度
+ 
+-```text
+-src/
+-  app/                    路由与应用入口
+-  domain/workspace/       Schema v5、领域模型、纯数据归一化
+-  infrastructure/db/      Dexie 数据库与 Repository
+-  infrastructure/supabase/公开配置与按需加载客户端
+-  services/               旧数据迁移、备份、云端访问
+-  stores/                 Pinia 工作区状态
+-  views/                  新 Vue 页面
+-  styles/                 全局样式
+-public/legacy/             原 V21.2.10 完整前端兼容入口
+-supabase/migrations/       已在新 Supabase 项目执行的版本化迁移
+-supabase/sql/              工作区表、RLS、Storage 与可选容量 SQL
+-supabase/functions/        可选容量监控 Edge Function
+-supabase/tests/            RLS 冒烟 SQL
+-legacy-tests/              原版回归用例快照
+-tests/                     新架构测试
+-```
++### 已迁移到 Vue
+ 
+-## 本地运行
++- 总览（工作区统计与最近活动）。
++- 日常记录：月历、月份切换、日期跳转、领域筛选、统计、当天记录、详情、新增、编辑、删除及 10 秒撤销。
++- 本地数据通过 Dexie 事务写入，Schema v5 严格校验。
++- 新旧版本并行期间检查 IndexedDB fingerprint 与旧版 localStorage 镜像，发现外部更新时拒绝静默覆盖。
++
++### 仍由旧版完整模块承接
++
++- 记账完整 CRUD、人员/类别/事项管理及高级统计。
++- 资源收藏新增、编辑、去重、标签生命周期等完整交互。
++- 知识库 Tiptap 富文本编辑体验、图片/附件上传、清理与预览。
++- 完整 ZIP 媒体备份/恢复、媒体迁移及高级同步管理。
++
++旧版 V21.2.10 原始运行文件保留在 `public/legacy/`，新应用侧栏可进入完整旧版工作台。
++
++详细记录见 [阶段状态](docs/PHASE1-STATUS.md) 和 [日常记录迁移说明](docs/PHASE2-RECORDS.md)。
++
++## 本地运行与检查
+ 
+ 要求 Node.js `>=22.12.0`。
+ 
+ ```bash
+-npm install
+-npm run typecheck
+-npm test
+-npm run build
++npm ci
+ npm run dev
+ ```
+ 
+-第一次 `npm install` 会生成 `package-lock.json`，请将它一并提交。以后使用 `npm ci` 安装锁定依赖。
+-
+-### 测试
+-
+ ```bash
+-# 新架构纯逻辑与安全契约测试 + Vitest
++npm run typecheck
+ npm test
+-
+-# 原 V21.2.10 全部 Node 回归测试（在临时目录隔离执行）
+ npm run test:legacy
+-
+-# 仅 Vitest
+-npm run test:unit
++npm run build
+ ```
+ 
+-旧版浏览器回归脚本也保留在 `legacy-tests/`，需要 Python、Chromium/Playwright 或对应运行时；不是默认 npm test 的一部分。
++`npm run build` 会先运行 CSS 结构检查，再做 TypeScript 检查和 Vite 生产构建。GitHub Actions 也执行新架构测试、旧版回归测试与 Pages 部署。
++
++## Supabase 环境
++
++新项目 `zhixing`：
++
++- Project Ref：`aotkbnjdyhsvujlwwycs`
++- URL：`https://aotkbnjdyhsvujlwwycs.supabase.co`
++- 区域：Tokyo（`ap-northeast-1`）
++- PostgreSQL：17
++- 已部署 `embedded_learning_workspaces`、用户级 RLS、私有 `knowledge-media` Bucket、Realtime publication。
++
++前端只允许使用 Publishable / anon 公钥。严禁将 `service_role` 或 `sb_secret` 密钥放入浏览器、仓库或 Pages 构建变量。
++
++## 部署
++
++- [GitHub Pages / Supabase 部署指南](docs/DEPLOYMENT.md)
++- [架构设计](docs/ARCHITECTURE.md)
++
++Pages 仓库：<https://github.com/ljw-1997/zhixing-workspace-next>。
+ 
+ ## 数据安全原则
+ 
+-1. 工作区 Schema 先保持 V5 兼容；记账金额仍为整数分。
+-2. 首次迁移旧 localStorage 前，先校验完整数据；损坏原文进入 IndexedDB recovery，不覆盖。
+-3. 覆盖本地工作区前自动保存恢复快照。
+-4. 导入 JSON 会校验 Schema 并保存本地快照；JSON 不包含媒体二进制。完整媒体备份仍使用旧版 ZIP。
+-5. 云端推送必须带上已读取的 revision，使用 compare-and-swap；冲突不自动覆盖。
+-6. 浏览器只使用 Supabase publishable/anon key，禁止 service_role / sb_secret key。
+-7. 每张用户表启用 RLS；Storage Bucket 保持私有，路径第一段为当前用户 UUID。
+-8. 新旧工程共用 Supabase URL/key 配置镜像及 Supabase 浏览器会话，旧版媒体工作流可以继续使用同一项目。
++1. 工作区继续兼容 V21.2.10 Schema v5；记账金额沿用整数分。
++2. 旧 localStorage 数据首次迁移前严格校验；损坏内容进入恢复保护，不覆盖。
++3. 全量替换本地工作区前自动保存恢复快照。
++4. 普通 JSON 备份不包含媒体二进制；完整媒体备份由 ZIP 管线承接。
++5. 云端推送使用 revision compare-and-swap，冲突不自动覆盖。
++6. 浏览器只使用 Supabase Publishable / anon key。
++7. 用户工作区和媒体对象由 RLS / Storage policy 隔离，媒体 Bucket 保持私有。
++8. 新版 IndexedDB 是新架构本地数据主存储；旧版 localStorage 仅作兼容镜像，不可把二者当作两个独立工作区同时编辑。
+ 
+-## 当前交付状态
++## 验收原则
+ 
+-详见 [`docs/PHASE1-STATUS.md`](docs/PHASE1-STATUS.md)。阶段一保持旧版完整功能不断档，新 Vue 页面并非全功能迁移完成版。
+-
+-## 新部署
+-
+-Supabase 新项目 `zhixing` 已实际初始化并验收：Project Ref 为 `aotkbnjdyhsvujlwwycs`，区域 `ap-northeast-1`（Tokyo），状态 `ACTIVE_HEALTHY`。两条迁移已应用，详见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) 和 `supabase/migrations/`。
+-
+-见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
+-
+-## 当前限制
+-
+-- 当前环境无法访问 npm registry，依赖下载失败，因此尚未在本执行环境完成 `npm install`、`vue-tsc` 和 Vite production build。项目依赖和构建脚本已经写入，必须在有 npm 网络的机器上运行 `npm install`、`npm run typecheck`、`npm test`、`npm run build` 后再发布。
+-- 未自动创建 GitHub 仓库：当前已连接 GitHub 工具不提供 create repository 操作。
+-- GitHub 新仓库尚未创建：当前已连接 GitHub 工具不提供创建空仓库操作，需要在 GitHub 网页创建后推送。
+-- Supabase 项目 `zhixing` 已创建，数据库迁移、RLS、私有 Storage 和 Realtime 配置均已在线执行并核验；尚未使用真实 Auth 用户执行端到端登录/读写隔离冒烟测试。
++每个模块完成迁移后，先通过单元/集成测试，再通过 GitHub Actions 类型检查、旧版回归和生产构建；关键交互还要补充浏览器 E2E。只有所有模块、附件生命周期、备份恢复和多设备同步均验收后，才正式移除旧版兼容入口。
+--- a/docs/PHASE1-STATUS.md
++++ b/docs/PHASE1-STATUS.md
+@@ -1,43 +1,61 @@
+-# 阶段一交付状态（2026-12-10）
++# 知行台重构阶段状态
+ 
+-## 已完成
++更新日期：2026-12-10
+ 
+-- 新建 Vue 3 + TypeScript + Vite 工程骨架及 hash 路由。
+-- 建立 Pinia workspace store 与 Dexie IndexedDB 存储/恢复 Repository。
+-- 复用 V21.2.10 Schema V5 校验器和归一化字段规则。
+-- 实现旧 localStorage 首次迁移、变更检测、显式重新导入、JSON 导入/导出与替换前恢复快照。
+-- 实现 Supabase Auth、每用户工作区读取、revision compare-and-swap 写入、Realtime 变更通知。
+-- 推送路径阻止未上传的本地/内嵌媒体引用，防止跨设备附件断链。
+-- 新旧 Supabase 配置键镜像，保留旧版私有媒体同步入口和同域 Auth session。
+-- 创建新界面：总览、只读记录/资源/知识清单、记账统计只读页、设置/云端管理。
+-- 原 V21.2.10 运行文件原样保留在 `public/legacy/`，完整旧版功能可继续使用。
+-- 保留 workspace、storage、usage monitor SQL 和可选 Edge Function。
+-- 加入 GitHub Actions Pages 自动构建与发布工作流。
+-- 新架构 Node.js 测试 10/10 通过。
+-- 原版回归测试在隔离临时目录执行 306/306 通过。
++## 部署基线（阶段一）
+ 
+-## 尚未完成 / 上线前必须验证
++- GitHub 仓库：`ljw-1997/zhixing-workspace-next`，默认分支 `main`，GitHub Pages 已由用户发布。
++- 最新已确认的阶段一 CI 提交：`e304825915844b0e2f08212baafbbc685c78c430`。
++- 该提交的 GitHub Actions `Verify and deploy` workflow 已完成：依赖安装、TypeScript 检查、新架构测试、V21.2.10 回归、Vite 生产构建和 Pages 部署均为 success。
++- Supabase 项目 `zhixing` 已在线初始化：Project Ref `aotkbnjdyhsvujlwwycs`，Tokyo `ap-northeast-1`，PostgreSQL 17，`ACTIVE_HEALTHY`。
++- 线上迁移：`20261210011211_zhixing_workspace_schema_v1`、`20261210011213_zhixing_private_knowledge_media_v1`。
++- 线上工作区表、用户级 RLS、私有 `knowledge-media` Bucket、路径级 Storage policies、Realtime publication 已核验；Supabase Security / Performance / Health 检查未报告问题。
++- 真实用户 Auth 登录、跨用户拒绝访问和私有附件下载测试仍需由真实账户完成。
+ 
+-- npm registry 在当前执行环境不可达，`npm install` 超时；尚未生成 `package-lock.json`。
+-- 尚未执行 `vue-tsc` 真实依赖类型检查、Vite build 和真实浏览器 e2e。
+-- GitHub 账号当前可见仓库为空，连接器不提供新建空仓库操作；需要在 GitHub 网页创建新仓库并按部署文档 push。
+-- Supabase 当前项目列表为空。尚未创建新项目、执行 SQL、配置 Auth 回调或做在线 RLS/Storage 验证。
+-- 新 Vue 编辑体验未全量迁移：记录/资源/知识 CRUD、Tiptap 完整工具栏、媒体上传/清理、ZIP 完整备份恢复、记账 CRUD 与高级统计仍由旧版兼容入口承接。
++## 阶段一完成范围
+ 
+-## 放行条件
++- Vue 3 + TypeScript + Vite 工程骨架、Pinia、Vue Router。
++- Dexie IndexedDB、Schema v5 兼容、旧版迁移/恢复、JSON 导入导出。
++- Supabase Auth、工作区读取、revision compare-and-swap、Realtime 提示。
++- 推送前检测尚未云端化的本地媒体引用，避免跨设备附件断链。
++- 原版 V21.2.10 运行文件保留于 `public/legacy/`，完整功能入口不断档。
++- GitHub Actions Pages 自动构建/部署。
+ 
+-只有本地依赖安装、`npm run typecheck`、`npm test`、`npm run test:legacy`、`npm run build` 全部成功，且新 Supabase RLS/Storage/多设备/附件恢复验收通过后，才建议将新站作为唯一正式入口。
++## 阶段二：日常记录模块（本轮已完成实现，待 GitHub CI 验收）
+ 
++新 Vue `/records` 页面当前包含：
+ 
+-## Supabase online deployment update (2026-12-10)
++- 月历视图，周一至周日排列；自动计算完整周行。
++- 月份前进/后退、日期跳转、工作/学习/生活领域筛选。
++- 累计记录数、累计投入、本月记录数/投入、选中日期记录数/投入。
++- 日历单日最多显示 3 条记录，超出显示 `+N`。
++- 当天列表、记录详情、新增、编辑和删除。
++- 10 秒删除撤销；撤销项写入 sessionStorage，同一标签页刷新后可以恢复剩余时间。
++- 表单沿用旧版标题 120 字、分类 60 字、日期、分钟 0–1440、正文和下一步等主要约束。
++- 使用 Dexie 事务克隆、修改、Schema v5 校验并提交工作区。
++- 编辑时比较原记录快照，避免覆盖同一条记录的较新内容。
++- 写入时比较当前 IndexedDB fingerprint；事务内还检查旧版 localStorage 镜像。发现旧版/其他标签页已有更新时拒绝写入，不静默覆盖。
++- IndexedDB 是新架构本地数据主存储；localStorage 只是旧版兼容镜像。镜像因配额失败时会显示警告，不回滚已经安全提交到 IndexedDB 的内容。
+ 
+-The user's new Supabase project `zhixing` was confirmed as Project Ref `aotkbnjdyhsvujlwwycs` (Tokyo `ap-northeast-1`, PostgreSQL 17, `ACTIVE_HEALTHY`). The two migrations `20261210011211_zhixing_workspace_schema_v1` and `20261210011213_zhixing_private_knowledge_media_v1` were successfully applied and are tracked remotely. Verification confirmed the workspace table shape, authenticated-only grants, three owner-scoped RLS policies, private `knowledge-media` bucket (50 MiB/object), four path-owner storage policies, and Realtime publication membership. Supabase issue checks for security, performance, and health completed with no findings. A real-user Auth end-to-end test is still pending because no test identity was created.
++### 本轮本地测试
+ 
++- CSS 结构检查通过：3 个 CSS/style 源、8 个源码文件。
++- 新架构 Node 测试：24/24 通过。
++- V21.2.10 原版回归测试：306/306 通过。
++- 本次工作目录来自阶段一 ZIP，没有 `node_modules` 和 `package-lock.json`，因此没有声称已在本地完成 Vue typecheck / Vite build。
++- 应将本轮补丁应用到含有现有 `package-lock.json` 的 GitHub clone，并 push 到 `main`；随后以 GitHub Actions 的 typecheck/test/build/deploy 结果作为正式放行依据。
+ 
+-### Verification follow-up
++## 仍待迁移模块
+ 
+-- New architecture Node tests: 10/10 passed (`node --test tests/*.test.mjs`).
+-- Legacy V21.2.10 Node regression suite: 306/306 passed (`npm run test:legacy`).
+-- Supabase database metadata verification: workspace schema, RLS policies, role grants, private bucket, storage policies, and Realtime membership all match the intended contract. `anon` has no workspace SELECT/INSERT privileges; `authenticated` has SELECT/INSERT/UPDATE and no DELETE.
+-- Supabase Security / Performance / Health issue checks completed with no findings.
+-- `npm install --no-audit --no-fund` timed out against the npm registry in the execution environment. Therefore no lockfile was generated and `vue-tsc` / Vite production build are not yet verified. GitHub Actions now requires `npm ci` and will not publish without the committed lockfile.
++- 记账完整 CRUD、人员/类别/事项管理、高级统计。
++- 资源收藏新增/编辑/去重/筛选/标签生命周期。
++- 知识库 Tiptap 富文本工具栏、图片与附件上传/清理/预览。
++- 完整 ZIP 媒体备份/恢复，以及完整的多设备媒体同步。
++
++## 后续放行条件
++
++- 每一模块在新 Vue 中完成业务闭环，并保留旧数据兼容。
++- 新架构单元/集成测试通过；关键操作具备 Playwright/Chromium E2E。
++- GitHub Actions 的 typecheck、tests、legacy regressions、production build 和 Pages deployment 全部成功。
++- Supabase 真实账号级 RLS、Storage、revision 冲突与媒体恢复测试通过。
++- 完成新旧数据与附件切换演练后，才考虑关闭旧版入口。
+new file mode 100644
+--- /dev/null
++++ b/docs/PHASE2-RECORDS.md
+@@ -0,0 +1,54 @@
++# 阶段二 · 日常记录模块
++
++## 迁移目标
++
++保留 V21.2.10 的日常记录字段和主要交互：`id`、`title`、`date`、`minutes`、`domain`、`category`、`content`、`next`、`createdAt`、`updatedAt`。
++
++## 新 Vue 页面
++
++路径：`/records`，组件：`src/views/RecordsView.vue`。
++
++| 功能 | 实现 |
++|---|---|
++| 日历 | 周一开始；月行自动适配 4/5/6 周 |
++| 月份切换 | 上一月 / 下一月 |
++| 日期筛选 | 日期输入跳转、日历点选 |
++| 领域筛选 | 全部 / 工作 / 学习 / 生活 |
++| 日历记录提示 | 领域颜色、最多 3 项、超出 `+N` |
++| 统计 | 总数/总分钟、本月数量/分钟、当天数量/分钟 |
++| 记录列表 | 按日期和创建时间倒序；同时间保留原始顺序 |
++| 详情 | 领域、日期、用时、分类、正文、下一步 |
++| 新增/编辑 | 所有原有字段，字段校验，编辑快照冲突保护 |
++| 删除/撤销 | 删除确认；10 秒可撤销；sessionStorage 保存撤销期限 |
++| 草稿保护 | 关闭有改动的表单前二次确认 |
++| 并发保护 | IndexedDB fingerprint compare + 旧版 localStorage 镜像检查 |
++
++## 数据与并发
++
++- 使用 `mutateWorkspace()` 在 Dexie read-write transaction 内读取当前行、核对预期 fingerprint、复制、修改、严格 Schema v5 校验及写回。
++- 如果同一浏览器另一个新标签页已提交工作区，新标签页的旧快照将无法通过 fingerprint guard。
++- 如果旧版 V21.2.10 在另一个标签页修改 localStorage，新版会将 `legacyUpdateAvailable` 置为 true 并拒绝写入，用户需要刷新后确认是否导入旧版快照。
++- 每次成功保存后，新版会更新 `embedded-lab-workspace-v1` 兼容镜像。IndexedDB 是新架构主存储；镜像失败会告警，不会撤销 IndexedDB 已提交的数据。
++
++## 测试
++
++`tests/records-domain.test.mjs` 覆盖：
++- 日期合法性（闰年、无效日期、低年份与本地日期格式化）。
++- 月份边界切换和日期网格周排列。
++- 输入归一化、日期/分钟/长度限制。
++- 领域筛选、日/月统计。
++- 日期/创建时间排序及并列时稳定顺序。
++
++运行：
++
++```bash
++node scripts/check-css-structure.mjs
++node --test tests/*.test.mjs
++npm run test:legacy
++npm run typecheck
++npm run build
++```
++
++## 当前限制
++
++本轮实现已通过本地可运行的 21 项新架构 Node 测试和 306 项旧版回归测试。Vue 编译、TypeScript 检查和 Vite 生产构建仍需要在装有仓库锁文件和依赖的本机/GitHub Actions 环境验证。完整的浏览器 E2E 尚需补齐。
+--- a/scripts/check-css-structure.mjs
++++ b/scripts/check-css-structure.mjs
+@@ -51,36 +51,53 @@
+   return errors;
+ }
+ 
+-async function collectCssFiles(directory) {
++async function collectStyleSources(directory) {
+   const entries = await readdir(directory, { withFileTypes: true });
+   const files = [];
+   for (const entry of entries) {
+     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
+     const absolute = path.join(directory, entry.name);
+-    if (entry.isDirectory()) files.push(...await collectCssFiles(absolute));
+-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.css')) files.push(absolute);
++    if (entry.isDirectory()) files.push(...await collectStyleSources(absolute));
++    else if (entry.isFile() && (entry.name.toLowerCase().endsWith('.css') || entry.name.toLowerCase().endsWith('.vue'))) files.push(absolute);
+   }
+   return files;
+ }
+ 
+ export async function checkProjectCss(root = projectRoot) {
+-  const files = await collectCssFiles(root);
++  const files = await collectStyleSources(root);
+   const failures = [];
++  let stylesChecked = 0;
+   for (const file of files) {
+     const source = await readFile(file, 'utf8');
+-    for (const error of findCssDelimiterErrors(source)) failures.push({ file: path.relative(root, file), ...error });
++    const relative = path.relative(root, file);
++    if (file.toLowerCase().endsWith('.css')) {
++      stylesChecked += 1;
++      for (const error of findCssDelimiterErrors(source)) failures.push({ file: relative, ...error });
++      continue;
++    }
++    const styleMatches = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
++    const styleOpenCount = [...source.matchAll(/<style\b/gi)].length;
++    if (styleMatches.length !== styleOpenCount) {
++      failures.push({ file: relative, line: 1, column: 1, message: 'Unclosed Vue <style> block.' });
++    }
++    for (let index = 0; index < styleMatches.length; index += 1) {
++      stylesChecked += 1;
++      for (const error of findCssDelimiterErrors(styleMatches[index][1])) {
++        failures.push({ file: relative, ...error, message: `Vue style block ${index + 1}: ${error.message}` });
++      }
++    }
+   }
+-  return { filesChecked: files.length, failures };
++  return { filesChecked: files.length, stylesChecked, failures };
+ }
+ 
+ async function main() {
+-  const { filesChecked, failures } = await checkProjectCss();
++  const { filesChecked, stylesChecked, failures } = await checkProjectCss();
+   if (failures.length) {
+     for (const failure of failures) process.stderr.write(`${failure.file}:${failure.line}:${failure.column}: ${failure.message}\n`);
+     process.exitCode = 1;
+     return;
+   }
+-  process.stdout.write(`CSS structure check passed (${filesChecked} CSS files).\n`);
++  process.stdout.write(`CSS structure check passed (${stylesChecked} styles across ${filesChecked} source files).\n`);
+ }
+ 
+ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -52,6 +52,9 @@
+           <b>工作区提示</b><p>{{ store.error }}</p>
+           <a :href="legacyHref">打开旧版完整工作台</a>
+         </div>
++        <div v-if="store.legacyMirrorError" class="error-panel" role="alert">
++          <b>兼容入口同步提示</b><p>{{ store.legacyMirrorError }}</p>
++        </div>
+         <RouterView />
+       </template>
+       <footer class="app-footer"><span>知行台 · 新架构阶段一</span><span>Vue 3 · TypeScript · IndexedDB</span></footer>
+--- a/src/app/router.ts
++++ b/src/app/router.ts
+@@ -1,5 +1,6 @@
+ import { createRouter, createWebHashHistory } from 'vue-router';
+ import DashboardView from '../views/DashboardView.vue';
++import RecordsView from '../views/RecordsView.vue';
+ import CollectionView from '../views/CollectionView.vue';
+ import LedgerView from '../views/LedgerView.vue';
+ import SettingsView from '../views/SettingsView.vue';
+@@ -8,7 +9,7 @@
+   history: createWebHashHistory(import.meta.env.BASE_URL),
+   routes: [
+     { path: '/', name: 'dashboard', component: DashboardView, meta: { title: '总览' } },
+-    { path: '/records', name: 'records', component: CollectionView, props: { collection: 'records', title: '日常记录', description: '按日期、领域和时长查看工作、学习与生活记录。' }, meta: { title: '日常记录' } },
++    { path: '/records', name: 'records', component: RecordsView, meta: { title: '日常记录' } },
+     { path: '/resources', name: 'resources', component: CollectionView, props: { collection: 'resources', title: '资源收藏', description: '集中查看外部链接、资源分类与标签。' }, meta: { title: '资源收藏' } },
+     { path: '/knowledge', name: 'knowledge', component: CollectionView, props: { collection: 'notes', title: '知识库', description: '查看知识卡片内容；富文本编辑和附件管理暂由旧版兼容模块承接。' }, meta: { title: '知识库' } },
+     { path: '/ledger', name: 'ledger', component: LedgerView, meta: { title: '记账' } },
+new file mode 100644
+--- /dev/null
++++ b/src/domain/records/record-utils.mjs
+@@ -0,0 +1,113 @@
++function localDateAt(year, monthIndex, day) {
++  // setFullYear avoids Date's special 1900 offset for constructor years 0..99.
++  const value = new Date(0);
++  value.setFullYear(year, monthIndex, day);
++  value.setHours(0, 0, 0, 0);
++  return value;
++}
++
++function utcDateAt(year, monthIndex, day) {
++  const value = new Date(0);
++  value.setUTCFullYear(year, monthIndex, day);
++  value.setUTCHours(0, 0, 0, 0);
++  return value;
++}
++
++function formatMonth(year, month) {
++  if (!Number.isInteger(year) || year < 0 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
++    throw new RangeError('month navigation would leave the supported YYYY-MM range');
++  }
++  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
++}
++
++export function isValidIsoDate(value) {
++  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
++  const [year, month, day] = value.split('-').map(Number);
++  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
++  // Validate in UTC to match the V21.2.10 schema and avoid local DST/time-zone gaps.
++  const parsed = utcDateAt(year, month - 1, day);
++  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
++}
++
++export function currentLocalDate(now = new Date()) {
++  return `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
++}
++
++export function toLocalDate(dateValue) {
++  if (!isValidIsoDate(dateValue)) return null;
++  const [year, month, day] = dateValue.split('-').map(Number);
++  return localDateAt(year, month - 1, day);
++}
++
++export function toMonthKey(dateValue) {
++  return isValidIsoDate(dateValue) ? dateValue.slice(0, 7) : currentLocalDate().slice(0, 7);
++}
++
++export function shiftMonth(monthKey, amount) {
++  if (!/^\d{4}-\d{2}$/.test(String(monthKey))) throw new TypeError('monthKey must use YYYY-MM format');
++  if (!Number.isInteger(amount)) throw new TypeError('month shift must be an integer');
++  const [year, month] = monthKey.split('-').map(Number);
++  if (month < 1 || month > 12) throw new RangeError('monthKey contains an invalid month');
++  const shifted = utcDateAt(year, month - 1 + amount, 1);
++  return formatMonth(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1);
++}
++
++/** A Monday-first calendar grid containing only the rows needed for this month. */
++export function buildMonthCalendar(monthKey) {
++  if (!/^\d{4}-\d{2}$/.test(String(monthKey))) throw new TypeError('monthKey must use YYYY-MM format');
++  const [year, month] = monthKey.split('-').map(Number);
++  if (month < 1 || month > 12) throw new RangeError('monthKey contains an invalid month');
++  const firstWeekday = (utcDateAt(year, month - 1, 1).getUTCDay() + 6) % 7;
++  const daysInMonth = utcDateAt(year, month, 0).getUTCDate();
++  const cellCount = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
++  return Array.from({ length: cellCount }, (_, index) => {
++    const day = index - firstWeekday + 1;
++    if (day < 1 || day > daysInMonth) return null;
++    return `${monthKey}-${String(day).padStart(2, '0')}`;
++  });
++}
++
++export function summarizeRecords(records, monthKey, selectedDate, domainFilter = '全部') {
++  const all = Array.isArray(records) ? records : [];
++  const filtered = all.filter((record) => domainFilter === '全部' || (record.domain || '学习') === domainFilter);
++  const month = filtered.filter((record) => String(record.date || '').slice(0, 7) === monthKey);
++  const day = filtered.filter((record) => record.date === selectedDate);
++  const minutes = (items) => items.reduce((total, record) => total + (Number(record.minutes) || 0), 0);
++  return {
++    totalCount: filtered.length,
++    totalMinutes: minutes(filtered),
++    monthCount: month.length,
++    monthMinutes: minutes(month),
++    dayCount: day.length,
++    dayMinutes: minutes(day),
++  };
++}
++
++export function sortRecords(records) {
++  return [...(Array.isArray(records) ? records : [])].sort((a, b) =>
++    String(b.date || '').localeCompare(String(a.date || '')) ||
++    String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
++  );
++}
++
++
++export function normalizeRecordInput(input) {
++  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('记录内容无效。');
++  const title = String(input.title || '').trim();
++  if (!title) throw new Error('请填写记录标题。');
++  if (title.length > 120) throw new Error('记录标题不能超过 120 个字符。');
++  const date = String(input.date || '');
++  if (!isValidIsoDate(date)) throw new Error('请选择有效的记录日期。');
++  const rawMinutes = input.minutes === '' || input.minutes === null || input.minutes === undefined ? 0 : Number(input.minutes);
++  if (!Number.isInteger(rawMinutes) || rawMinutes < 0 || rawMinutes > 1440) {
++    throw new Error('用时必须是 0 到 1440 之间的整数分钟。');
++  }
++  const allowedDomains = ['工作', '学习', '生活'];
++  const domain = allowedDomains.includes(input.domain) ? input.domain : '学习';
++  const category = String(input.category || '').trim();
++  if (category.length > 60) throw new Error('分类 / 标签不能超过 60 个字符。');
++  const content = String(input.content || '');
++  const next = String(input.next || '');
++  if (content.length > 1_000_000 || next.length > 1_000_000) throw new Error('记录正文过长，请控制在 1,000,000 个字符以内。');
++  return { title, date, minutes: rawMinutes, domain, category, content, next };
++}
+new file mode 100644
+--- /dev/null
++++ b/src/domain/records/record-utils.d.mts
+@@ -0,0 +1,19 @@
++import type { DailyRecord } from '../workspace/types';
++export function isValidIsoDate(value: unknown): value is string;
++export function currentLocalDate(now?: Date): string;
++export function toLocalDate(dateValue: string): Date | null;
++export function toMonthKey(dateValue: string): string;
++export function shiftMonth(monthKey: string, amount: number): string;
++export function buildMonthCalendar(monthKey: string): Array<string | null>;
++export function summarizeRecords(records: DailyRecord[], monthKey: string, selectedDate: string, domainFilter?: '全部' | '工作' | '学习' | '生活'): {
++  totalCount: number; totalMinutes: number; monthCount: number; monthMinutes: number; dayCount: number; dayMinutes: number;
++};
++export function sortRecords(records: DailyRecord[]): DailyRecord[];
++
++export function normalizeRecordInput(input: {
++  title: unknown; date: unknown; minutes: unknown; domain: unknown;
++  category?: unknown; content?: unknown; next?: unknown;
++}): {
++  title: string; date: string; minutes: number; domain: '工作' | '学习' | '生活';
++  category: string; content: string; next: string;
++};
+--- a/src/infrastructure/db/workspaceRepository.ts
++++ b/src/infrastructure/db/workspaceRepository.ts
+@@ -1,9 +1,77 @@
+-import { database, type RecoveryRow, type WorkspaceRow } from './database';
++import Dexie, { type Table } from 'dexie';
+ import type { WorkspaceV5 } from '../../domain/workspace/types';
+-import { workspaceFingerprint } from '../../domain/workspace/workspace-normalizer.mjs';
++import { normalizeWorkspace, workspaceFingerprint } from '../../domain/workspace/workspace-normalizer.mjs';
++
++export interface WorkspaceRow {
++  id: 'active';
++  schemaVersion: 5;
++  state: WorkspaceV5;
++  source: 'legacy-localStorage' | 'json-import' | 'fresh' | 'remote-pull';
++  fingerprint: string;
++  updatedAt: string;
++}
++
++export interface RecoveryRow {
++  id: string;
++  reason: string;
++  source: string;
++  raw: string;
++  createdAt: string;
++}
++
++export interface MetadataRow { key: string; value: string; updatedAt: string }
++
++class ZhixingDatabase extends Dexie {
++  workspaces!: Table<WorkspaceRow, string>;
++  recovery!: Table<RecoveryRow, string>;
++  metadata!: Table<MetadataRow, string>;
++
++  constructor() {
++    super('zhixing-workspace-next');
++    this.version(1).stores({
++      workspaces: '&id, schemaVersion, updatedAt',
++      recovery: '&id, createdAt, source',
++      metadata: '&key, updatedAt',
++    });
++  }
++}
++
++export const database = new ZhixingDatabase();
+ 
+ export async function getWorkspaceRow(): Promise<WorkspaceRow | undefined> {
+   return database.workspaces.get('active');
++}
++
++/**
++ * Atomically reads, clones, validates, fingerprints and writes the current workspace.
++ * IndexedDB serializes concurrent read/write transactions, avoiding lost updates from
++ * two Vue components or tabs that save at nearly the same time.
++ */
++export async function mutateWorkspace<T>(
++  mutator: (draft: WorkspaceV5) => T,
++  expectedFingerprint: string,
++): Promise<{ row: WorkspaceRow; result: T }> {
++  return database.transaction('rw', database.workspaces, async () => {
++    const current = await database.workspaces.get('active');
++    if (!current) throw new Error('本地工作区尚未初始化，请刷新页面后重试。');
++    if (current.fingerprint !== expectedFingerprint) {
++      throw new Error('工作区已在另一个浏览器标签页中更新。为避免覆盖，请刷新页面后重新检查最新数据。');
++    }
++
++    const draft = structuredClone(current.state) as WorkspaceV5;
++    const result = mutator(draft);
++    const validated = normalizeWorkspace(draft, { strict: true });
++    const row: WorkspaceRow = {
++      ...current,
++      id: 'active',
++      schemaVersion: 5,
++      state: validated,
++      fingerprint: workspaceFingerprint(validated),
++      updatedAt: new Date().toISOString(),
++    };
++    await database.workspaces.put(row);
++    return { row, result };
++  });
+ }
+ 
+ export async function saveWorkspace(
+@@ -11,13 +79,14 @@
+   source: WorkspaceRow['source'],
+   options: { overwrite?: boolean; recoveryReason?: string } = {},
+ ): Promise<WorkspaceRow> {
++  const validated = normalizeWorkspace(state, { strict: true });
+   const now = new Date().toISOString();
+   const next: WorkspaceRow = {
+     id: 'active',
+     schemaVersion: 5,
+-    state,
++    state: validated,
+     source,
+-    fingerprint: workspaceFingerprint(state),
++    fingerprint: workspaceFingerprint(validated),
+     updatedAt: now,
+   };
+ 
+--- a/src/stores/workspace.ts
++++ b/src/stores/workspace.ts
+@@ -1,9 +1,47 @@
+ import { defineStore } from 'pinia';
+ import { ref, computed } from 'vue';
+-import type { WorkspaceV5 } from '../domain/workspace/types';
+-import { defaultWorkspace } from '../domain/workspace/workspace-normalizer.mjs';
++import type { WorkspaceV5, DailyRecord, RecordDomain } from '../domain/workspace/types';
++import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
++import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
+ import { applyRemoteSnapshot, bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
+-import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
++import { getWorkspaceRow, mutateWorkspace, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
++
++export interface RecordInput {
++  title: string;
++  date: string;
++  minutes: number;
++  domain: RecordDomain;
++  category: string;
++  content: string;
++  next: string;
++}
++
++export interface RecordUndoEntry {
++  id: string;
++  label: string;
++  record: DailyRecord;
++  index: number;
++  createdAt: number;
++  expiresAt: number;
++}
++
++const RECORD_UNDO_KEY = 'zhixing-workspace-next.record-delete-undo.v1';
++const RECORD_UNDO_WINDOW_MS = 10_000;
++function createId(prefix: string): string {
++  const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
++    ? crypto.randomUUID()
++    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
++  return `${prefix}-${token}`;
++}
++
++function persistUndoQueue(entries: RecordUndoEntry[]): void {
++  try {
++    if (!entries.length) sessionStorage.removeItem(RECORD_UNDO_KEY);
++    else sessionStorage.setItem(RECORD_UNDO_KEY, JSON.stringify(entries.slice(-40)));
++  } catch {
++    // The undo action remains available in memory if sessionStorage is unavailable.
++  }
++}
+ 
+ export const useWorkspaceStore = defineStore('workspace', () => {
+   const workspace = ref<WorkspaceV5>(defaultWorkspace());
+@@ -14,6 +52,9 @@
+   const legacyUpdateAvailable = ref(false);
+   const source = ref('fresh');
+   const lastUpdatedAt = ref('');
++  const legacyMirrorError = ref('');
++  const recordUndoItems = ref<RecordUndoEntry[]>([]);
++  const undoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+ 
+   const counts = computed(() => ({
+     records: workspace.value.records.length,
+@@ -22,13 +63,69 @@
+     transactions: workspace.value.ledgerTransactions.length,
+   }));
+ 
++  function updateFromRow(row: WorkspaceRow) {
++    workspace.value = row.state;
++    source.value = row.source;
++    lastUpdatedAt.value = row.updatedAt;
++  }
++
++  /** Keep the legacy V21.2.10 localStorage entry in sync so its compatibility UI
++   * reads the latest workspace after a user switches between old and new modules.
++   * IndexedDB remains the source of truth; a quota failure is surfaced but never
++   * rolls back a transaction that has already committed safely to IndexedDB. */
++  function mirrorLegacyWorkspace(state: WorkspaceV5) {
++    try {
++      localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(state));
++      legacyMirrorError.value = '';
++    } catch (cause) {
++      legacyMirrorError.value = `新架构数据已安全保存到 IndexedDB，但旧版兼容入口未能同步（${(cause as Error).message || '浏览器存储空间不足'}）。请先导出备份，并避免在旧版继续编辑，直到存储空间恢复。`;
++    }
++  }
++
++  function removeUndoEntry(id: string) {
++    const timer = undoTimers.get(id);
++    if (timer) clearTimeout(timer);
++    undoTimers.delete(id);
++    recordUndoItems.value = recordUndoItems.value.filter((entry) => entry.id !== id);
++    persistUndoQueue(recordUndoItems.value);
++  }
++
++  function scheduleUndoExpiry(entry: RecordUndoEntry) {
++    const previous = undoTimers.get(entry.id);
++    if (previous) clearTimeout(previous);
++    const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
++    undoTimers.set(entry.id, setTimeout(() => removeUndoEntry(entry.id), delay));
++  }
++
++  function restoreRecordUndoQueue() {
++    let parsed: unknown;
++    try {
++      const raw = sessionStorage.getItem(RECORD_UNDO_KEY);
++      if (!raw) return;
++      parsed = JSON.parse(raw);
++    } catch {
++      try { sessionStorage.removeItem(RECORD_UNDO_KEY); } catch { /* storage may be disabled */ }
++      return;
++    }
++    if (!Array.isArray(parsed)) return;
++    const now = Date.now();
++    const existingIds = new Set(workspace.value.records.map((record) => record.id));
++    const restored = parsed.filter((entry): entry is RecordUndoEntry =>
++      Boolean(entry)
++      && typeof entry.id === 'string'
++      && entry.record && typeof entry.record.id === 'string'
++      && Number.isInteger(entry.index) && entry.index >= 0
++      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
++      && !existingIds.has(entry.record.id),
++    ).slice(-40);
++    recordUndoItems.value = restored;
++    persistUndoQueue(restored);
++    restored.forEach(scheduleUndoExpiry);
++  }
++
+   async function loadSavedRow() {
+     const row = await getWorkspaceRow();
+-    if (row) {
+-      workspace.value = row.state;
+-      source.value = row.source;
+-      lastUpdatedAt.value = row.updatedAt;
+-    }
++    if (row) updateFromRow(row);
+   }
+ 
+   async function init() {
+@@ -44,6 +141,7 @@
+       if (result.status === 'recovery-required') error.value = result.reason;
+       await loadSavedRow();
+       initialized.value = true;
++      restoreRecordUndoQueue();
+     } catch (cause) {
+       error.value = (cause as Error).message || '工作区初始化失败。';
+     } finally {
+@@ -60,6 +158,12 @@
+       legacyUpdateAvailable.value = false;
+       recoveryRequired.value = false;
+       await loadSavedRow();
++      mirrorLegacyWorkspace(workspace.value);
++      // A whole-workspace replacement invalidates pending record undo snapshots.
++      recordUndoItems.value = [];
++      undoTimers.forEach((timer) => clearTimeout(timer));
++      undoTimers.clear();
++      persistUndoQueue([]);
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -75,6 +179,11 @@
+       legacyUpdateAvailable.value = false;
+       recoveryRequired.value = false;
+       await loadSavedRow();
++      mirrorLegacyWorkspace(workspace.value);
++      recordUndoItems.value = [];
++      undoTimers.forEach((timer) => clearTimeout(timer));
++      undoTimers.clear();
++      persistUndoQueue([]);
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+@@ -90,14 +199,135 @@
+       legacyUpdateAvailable.value = false;
+       recoveryRequired.value = false;
+       await loadSavedRow();
++      mirrorLegacyWorkspace(workspace.value);
++      recordUndoItems.value = [];
++      undoTimers.forEach((timer) => clearTimeout(timer));
++      undoTimers.clear();
++      persistUndoQueue([]);
+     } catch (cause) {
+       error.value = (cause as Error).message;
+       throw cause;
+     } finally { loading.value = false; }
+   }
+ 
++  function assertLegacyMirrorMatches(expectedFingerprint: string) {
++    // When localStorage mirroring has already failed (for example due to quota),
++    // keep IndexedDB writes available. The persistent warning tells users not to
++    // continue editing through the legacy UI until the mirror can be repaired.
++    if (legacyMirrorError.value) return;
++    let raw: string | null;
++    try { raw = localStorage.getItem(LEGACY_STORAGE_KEY); }
++    catch { return; } // IndexedDB is the source of truth when optional localStorage is unavailable.
++    if (raw === null) return;
++    try {
++      const legacyCandidate = JSON.parse(raw) as unknown;
++      const legacyState = normalizeWorkspace(legacyCandidate, { strict: true });
++      if (workspaceFingerprint(legacyState) !== expectedFingerprint) {
++        legacyUpdateAvailable.value = true;
++        throw new Error('检测到完整旧版工作台或另一个标签页刚刚修改了数据。为防止新旧内容互相覆盖，本次保存已停止；请刷新后检查提示，并先导入需要保留的旧版更新。');
++      }
++    } catch (cause) {
++      if (cause instanceof Error && cause.message.includes('检测到完整旧版工作台')) throw cause;
++      legacyUpdateAvailable.value = true;
++      throw new Error('旧版兼容数据当前无法安全校验，已阻止本次写入。请先在设置中检查旧版数据或从备份恢复。');
++    }
++  }
++
++  async function commitMutation<T>(mutator: (draft: WorkspaceV5) => T): Promise<T> {
++    if (!initialized.value) await init();
++    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
++    if (legacyUpdateAvailable.value) {
++      throw new Error('检测到尚未处理的旧版数据更新。请先前往设置导入或检查旧版快照，再继续编辑。');
++    }
++    const expectedFingerprint = workspaceFingerprint(workspace.value);
++    const { row, result } = await mutateWorkspace((draft) => {
++      assertLegacyMirrorMatches(expectedFingerprint);
++      return mutator(draft);
++    }, expectedFingerprint);
++    updateFromRow(row);
++    mirrorLegacyWorkspace(row.state);
++    return result;
++  }
++
++  async function createRecord(input: RecordInput): Promise<DailyRecord> {
++    const clean = normalizeRecordInput(input);
++    const now = new Date().toISOString();
++    const record: DailyRecord = {
++      id: createId('record'),
++      ...clean,
++      createdAt: now,
++    };
++    await commitMutation((draft) => {
++      if (draft.records.some((item) => item.id === record.id)) throw new Error('记录 ID 冲突，请重试。');
++      draft.records.push(record);
++    });
++    return record;
++  }
++
++  async function updateRecord(id: string, input: RecordInput, expectedRecord?: DailyRecord): Promise<DailyRecord> {
++    const clean = normalizeRecordInput(input);
++    const updated = await commitMutation((draft) => {
++      const index = draft.records.findIndex((item) => item.id === id);
++      if (index < 0) throw new Error('这条记录已不存在，请刷新列表后重试。');
++      const current = draft.records[index];
++      if (expectedRecord && JSON.stringify(current) !== JSON.stringify(expectedRecord)) {
++        throw new Error('这条记录在其他页面或设备上已发生变化。为避免覆盖，请关闭编辑窗口并重新打开最新记录。');
++      }
++      const nextRecord: DailyRecord = {
++        ...current,
++        ...clean,
++        id: current.id,
++        ...(current.createdAt ? { createdAt: current.createdAt } : {}),
++        updatedAt: new Date().toISOString(),
++      };
++      draft.records[index] = nextRecord;
++      return nextRecord;
++    });
++    return updated;
++  }
++
++  async function deleteRecord(id: string): Promise<RecordUndoEntry> {
++    const removed = await commitMutation((draft) => {
++      const index = draft.records.findIndex((item) => item.id === id);
++      if (index < 0) throw new Error('这条记录已不存在。');
++      const [record] = draft.records.splice(index, 1);
++      return { record, index };
++    });
++    const now = Date.now();
++    const entry: RecordUndoEntry = {
++      id: createId('undo-record'),
++      label: removed.record.title || '未命名记录',
++      record: removed.record,
++      index: removed.index,
++      createdAt: now,
++      expiresAt: now + RECORD_UNDO_WINDOW_MS,
++    };
++    recordUndoItems.value = [...recordUndoItems.value, entry].slice(-40);
++    persistUndoQueue(recordUndoItems.value);
++    scheduleUndoExpiry(entry);
++    return entry;
++  }
++
++  async function undoDeleteRecord(id: string): Promise<boolean> {
++    const entry = recordUndoItems.value.find((item) => item.id === id);
++    if (!entry || entry.expiresAt <= Date.now()) {
++      if (entry) removeUndoEntry(id);
++      return false;
++    }
++    const restored = await commitMutation((draft) => {
++      if (draft.records.some((record) => record.id === entry.record.id)) return false;
++      const index = Math.min(entry.index, draft.records.length);
++      draft.records.splice(index, 0, entry.record);
++      return true;
++    });
++    removeUndoEntry(id);
++    return restored;
++  }
++
+   return {
+     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
+-    source, lastUpdatedAt, counts, init, refreshFromLegacy, importJson, applyRemote,
++    source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems,
++    init, refreshFromLegacy, importJson, applyRemote,
++    createRecord, updateRecord, deleteRecord, undoDeleteRecord,
+   };
+ });
+new file mode 100644
+--- /dev/null
++++ b/src/views/RecordsView.vue
+@@ -0,0 +1,362 @@
++<script setup lang="ts">
++import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
++import { useRoute, useRouter } from 'vue-router';
++import type { DailyRecord, RecordDomain } from '../domain/workspace/types';
++import { currentLocalDate, buildMonthCalendar, shiftMonth, sortRecords, summarizeRecords, toLocalDate, toMonthKey } from '../domain/records/record-utils.mjs';
++import type { RecordInput } from '../stores/workspace';
++import { useWorkspaceStore } from '../stores/workspace';
++
++const store = useWorkspaceStore();
++const route = useRoute();
++const router = useRouter();
++const today = currentLocalDate();
++const monthKey = ref(toMonthKey(today));
++const selectedDate = ref(today);
++const domainFilter = ref<'全部' | RecordDomain>('全部');
++const selectedRecordId = ref('');
++const editingRecord = ref<DailyRecord | null>(null);
++const formOpen = ref(false);
++const formMode = ref<'create' | 'edit'>('create');
++const saving = ref(false);
++const formError = ref('');
++const pageError = ref('');
++const notice = ref('');
++const form = ref<RecordInput>(emptyForm(today));
++const formInitialSnapshot = ref('');
++const now = ref(Date.now());
++let ticker: ReturnType<typeof setInterval> | null = null;
++
++function emptyForm(date: string): RecordInput {
++  return { title: '', date, minutes: 0, domain: '学习', category: '', content: '', next: '' };
++}
++
++const domains: Array<'全部' | RecordDomain> = ['全部', '工作', '学习', '生活'];
++const allRecords = computed(() => sortRecords(store.workspace.records));
++const filteredRecords = computed(() => domainFilter.value === '全部'
++  ? allRecords.value
++  : allRecords.value.filter((record) => (record.domain || '学习') === domainFilter.value));
++const recordsByDate = computed(() => {
++  const map = new Map<string, DailyRecord[]>();
++  for (const record of filteredRecords.value) {
++    const date = record.date;
++    const bucket = map.get(date) || [];
++    bucket.push(record);
++    map.set(date, bucket);
++  }
++  return map;
++});
++const calendarCells = computed(() => buildMonthCalendar(monthKey.value));
++const summary = computed(() => summarizeRecords(store.workspace.records, monthKey.value, selectedDate.value, domainFilter.value));
++const selectedDateRecords = computed(() => [...(recordsByDate.value.get(selectedDate.value) || [])]
++  .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))));
++const selectedRecord = computed(() => store.workspace.records.find((record) => record.id === selectedRecordId.value) || null);
++const monthTitle = computed(() => {
++  const date = toLocalDate(`${monthKey.value}-01`);
++  return date ? new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long' }).format(date) : monthKey.value;
++});
++const selectedDateTitle = computed(() => {
++  const date = toLocalDate(selectedDate.value);
++  return date ? new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }).format(date) : selectedDate.value;
++});
++const latestUndo = computed(() => store.recordUndoItems.at(-1) || null);
++const undoSeconds = computed(() => latestUndo.value ? Math.max(0, Math.ceil((latestUndo.value.expiresAt - now.value) / 1000)) : 0);
++
++function recordsForDate(date: string): DailyRecord[] {
++  return recordsByDate.value.get(date) || [];
++}
++
++function hoursLabel(minutes: number): string {
++  const safe = Math.max(0, Number(minutes) || 0);
++  const hours = Math.floor(safe / 60);
++  const remaining = safe % 60;
++  if (!hours) return `${remaining} 分钟`;
++  return remaining ? `${hours} 小时 ${remaining} 分钟` : `${hours} 小时`;
++}
++
++function shortDate(value: string): string {
++  const date = toLocalDate(value);
++  return date ? new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(date) : value;
++}
++
++function changeMonth(amount: number) {
++  monthKey.value = shiftMonth(monthKey.value, amount);
++  selectedDate.value = `${monthKey.value}-01`;
++}
++
++function jumpToDate(value: string) {
++  if (!value) return;
++  selectedDate.value = value;
++  monthKey.value = toMonthKey(value);
++}
++
++function handleDateChange(event: Event) {
++  const target = event.target;
++  if (target instanceof HTMLInputElement) jumpToDate(target.value);
++}
++
++function selectCalendarDate(value: string | null) {
++  if (value) selectedDate.value = value;
++}
++
++function openCreate(date = selectedDate.value) {
++  pageError.value = '';
++  formError.value = '';
++  formMode.value = 'create';
++  editingRecord.value = null;
++  form.value = emptyForm(date);
++  formInitialSnapshot.value = JSON.stringify(form.value);
++  formOpen.value = true;
++}
++
++function openDetail(record: DailyRecord) {
++  selectedDate.value = record.date;
++  monthKey.value = toMonthKey(record.date);
++  selectedRecordId.value = record.id;
++}
++
++function openEdit(record: DailyRecord) {
++  pageError.value = '';
++  formError.value = '';
++  formMode.value = 'edit';
++  editingRecord.value = JSON.parse(JSON.stringify(record)) as DailyRecord;
++  form.value = {
++    title: record.title,
++    date: record.date,
++    minutes: Number(record.minutes) || 0,
++    domain: record.domain || '学习',
++    category: record.category || '',
++    content: record.content || '',
++    next: record.next || '',
++  };
++  formInitialSnapshot.value = JSON.stringify(form.value);
++  selectedRecordId.value = '';
++  formOpen.value = true;
++}
++
++function closeForm() {
++  if (saving.value) return;
++  if (JSON.stringify(form.value) !== formInitialSnapshot.value) {
++    const confirmed = window.confirm('当前记录尚未保存，确定放弃本次修改吗？');
++    if (!confirmed) return;
++  }
++  formOpen.value = false;
++  editingRecord.value = null;
++  formError.value = '';
++}
++
++async function submitForm() {
++  if (saving.value) return;
++  formError.value = '';
++  saving.value = true;
++  try {
++    const saved = formMode.value === 'create'
++      ? await store.createRecord(form.value)
++      : await store.updateRecord(editingRecord.value!.id, form.value, editingRecord.value!);
++    domainFilter.value = '全部';
++    selectedDate.value = saved.date;
++    monthKey.value = toMonthKey(saved.date);
++    formOpen.value = false;
++    editingRecord.value = null;
++    formInitialSnapshot.value = '';
++    selectedRecordId.value = '';
++    notice.value = formMode.value === 'create' ? '记录已保存。' : '记录已更新。';
++    pageError.value = '';
++  } catch (cause) {
++    formError.value = (cause as Error).message || '保存失败，请重试。';
++  } finally {
++    saving.value = false;
++  }
++}
++
++async function deleteRecord(record: DailyRecord) {
++  if (!window.confirm(`确定删除「${record.title}」吗？删除后有 10 秒时间可以撤销。`)) return;
++  pageError.value = '';
++  try {
++    await store.deleteRecord(record.id);
++    selectedRecordId.value = '';
++    notice.value = '记录已删除，可在 10 秒内撤销。';
++  } catch (cause) {
++    pageError.value = (cause as Error).message || '删除失败。';
++  }
++}
++
++async function undoDelete() {
++  if (!latestUndo.value) return;
++  pageError.value = '';
++  const undoTarget = latestUndo.value;
++  try {
++    const restored = await store.undoDeleteRecord(undoTarget.id);
++    if (restored) {
++      const record = undoTarget.record;
++      if (record) {
++        selectedDate.value = record.date;
++        monthKey.value = toMonthKey(record.date);
++      }
++      notice.value = '删除操作已撤销。';
++    } else {
++      notice.value = '无法撤销：这条记录可能已恢复或撤销时间已过。';
++    }
++  } catch (cause) {
++    pageError.value = (cause as Error).message || '撤销失败。';
++  }
++}
++
++function onGlobalKeydown(event: KeyboardEvent) {
++  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !formOpen.value && latestUndo.value) {
++    event.preventDefault();
++    void undoDelete();
++  }
++  if (event.key === 'Escape') {
++    if (formOpen.value) closeForm();
++    else selectedRecordId.value = '';
++  }
++}
++
++onMounted(() => {
++  ticker = setInterval(() => { now.value = Date.now(); }, 250);
++  window.addEventListener('keydown', onGlobalKeydown);
++  const requestedDomain = typeof route.query.create === 'string' ? route.query.create : '';
++  if (domains.includes(requestedDomain as typeof domains[number]) && requestedDomain !== '全部') {
++    openCreate(selectedDate.value);
++    form.value.domain = requestedDomain as RecordDomain;
++    formInitialSnapshot.value = JSON.stringify(form.value);
++    void router.replace({ name: 'records' });
++  }
++});
++onBeforeUnmount(() => {
++  if (ticker) clearInterval(ticker);
++  window.removeEventListener('keydown', onGlobalKeydown);
++});
++</script>
++
++<template>
++  <div class="page-stack records-page">
++    <section class="page-intro records-intro">
++      <div>
++        <span class="overline">DAILY LOG · WORK / LEARN / LIVE</span>
++        <h2>日常记录</h2>
++        <p>用月历回看三个生活领域的进展，记录投入时间、收获与下一步。</p>
++      </div>
++      <button class="button button-primary" type="button" @click="openCreate()">＋ 新增记录</button>
++    </section>
++
++    <div v-if="pageError" class="records-message records-error" role="alert">{{ pageError }}</div>
++    <div v-if="notice" class="records-message records-notice" role="status">
++      <span>{{ notice }}</span><button type="button" aria-label="关闭提示" @click="notice = ''">×</button>
++    </div>
++
++    <section class="records-stats" aria-label="记录统计">
++      <article class="records-stat"><span>累计记录</span><strong>{{ summary.totalCount }}</strong><small>当前领域筛选范围</small></article>
++      <article class="records-stat"><span>累计投入</span><strong>{{ hoursLabel(summary.totalMinutes) }}</strong><small>匹配记录的用时合计</small></article>
++      <article class="records-stat"><span>{{ monthTitle }}</span><strong>{{ summary.monthCount }}</strong><small>本月记录 · {{ hoursLabel(summary.monthMinutes) }}</small></article>
++    </section>
++
++    <section class="records-calendar-panel content-panel">
++      <div class="records-calendar-head">
++        <div><span class="overline">MONTHLY OVERVIEW</span><h3>日常日历</h3><p>选择日期查看当天记录；颜色代表不同领域。</p></div>
++        <div class="records-month-control">
++          <button class="records-icon-button" type="button" aria-label="上一个月" @click="changeMonth(-1)">‹</button>
++          <strong>{{ monthTitle }}</strong>
++          <button class="records-icon-button" type="button" aria-label="下一个月" @click="changeMonth(1)">›</button>
++        </div>
++      </div>
++
++      <div class="records-toolbar">
++        <div class="records-legend" aria-label="领域颜色说明">
++          <span><i class="domain-work"></i>工作</span><span><i class="domain-study"></i>学习</span><span><i class="domain-life"></i>生活</span>
++        </div>
++        <div class="records-filters">
++          <label>选择日期<input type="date" :value="selectedDate" @change="handleDateChange" /></label>
++          <label>领域筛选<select v-model="domainFilter"><option v-for="item in domains" :key="item" :value="item">{{ item }}</option></select></label>
++        </div>
++      </div>
++
++      <div class="records-calendar-grid">
++        <div v-for="day in ['一', '二', '三', '四', '五', '六', '日']" :key="day" class="records-weekday">{{ day }}</div>
++        <div v-for="(cell, index) in calendarCells" :key="cell || `empty-${index}`" class="records-calendar-cell" :class="{ 'is-empty': !cell, 'is-selected': cell === selectedDate, 'has-records': Boolean(cell && recordsForDate(cell).length) }">
++          <button v-if="cell" class="records-calendar-day" type="button" :aria-label="`${cell}，${recordsForDate(cell).length} 条记录`" :aria-pressed="cell === selectedDate" @click="selectCalendarDate(cell)">
++            <span>{{ Number(cell.slice(-2)) }}</span><small v-if="recordsForDate(cell).length">{{ recordsForDate(cell).length }} 条</small>
++          </button>
++          <div v-if="cell" class="records-calendar-events">
++            <button v-for="record in recordsForDate(cell).slice(0, 3)" :key="record.id" type="button" class="records-calendar-event" :class="`domain-${record.domain || '学习'}`" :title="record.title" @click="openDetail(record)">
++              <i></i><span>{{ record.title }}</span>
++            </button>
++            <button v-if="recordsForDate(cell).length > 3" type="button" class="records-calendar-more" @click="selectCalendarDate(cell)">+{{ recordsForDate(cell).length - 3 }} 条</button>
++          </div>
++        </div>
++      </div>
++      <div class="records-calendar-hint">日历按周一至周日排列。每一天最多显示 3 条记录，其余可在当天列表中查看。</div>
++    </section>
++
++    <section class="content-panel records-day-panel">
++      <div class="records-day-heading">
++        <div><span class="overline">SELECTED DAY</span><h3>{{ selectedDateTitle }}</h3><p>{{ summary.dayCount }} 条记录 · {{ hoursLabel(summary.dayMinutes) }}投入</p></div>
++        <button class="button button-primary" type="button" @click="openCreate(selectedDate)">＋ 记下这一天</button>
++      </div>
++      <div v-if="selectedDateRecords.length" class="records-day-list">
++        <article v-for="record in selectedDateRecords" :key="record.id" class="records-day-item">
++          <span class="records-domain-mark" :class="`domain-${record.domain || '学习'}`"></span>
++          <button class="records-day-open" type="button" @click="openDetail(record)">
++            <strong>{{ record.title }}</strong>
++            <small>{{ record.domain || '学习' }}<template v-if="record.category"> · {{ record.category }}</template><template v-if="record.minutes > 0"> · {{ record.minutes }} 分钟</template></small>
++            <span>{{ record.content || record.next || '暂无补充内容' }}</span>
++          </button>
++          <button class="records-row-action" type="button" aria-label="编辑记录" @click="openEdit(record)">编辑</button>
++          <button class="records-row-action danger" type="button" aria-label="删除记录" @click="deleteRecord(record)">删除</button>
++        </article>
++      </div>
++      <div v-else class="records-empty">
++        <span class="records-empty-mark">✦</span><strong>{{ filteredRecords.length ? '这一天还没有匹配的记录' : '从一条简短记录开始' }}</strong>
++        <p>{{ filteredRecords.length ? '选择日历中有标记的日期，或为这一天新增记录。' : '记录一个进展、一点收获，或生活中的小发现。' }}</p>
++        <button class="button button-secondary" type="button" @click="openCreate(selectedDate)">＋ 新增记录</button>
++      </div>
++    </section>
++
++    <div v-if="latestUndo" class="records-undo-toast" role="status" aria-live="polite">
++      <span class="records-undo-symbol">↶</span>
++      <span class="records-undo-copy"><strong>已删除「{{ latestUndo.label }}」</strong><small>{{ undoSeconds }} 秒内可以撤销</small></span>
++      <button type="button" @click="undoDelete">撤销</button>
++      <span class="records-undo-progress"><i :style="{ width: `${Math.max(0, Math.min(100, undoSeconds / 10 * 100))}%` }"></i></span>
++    </div>
++
++    <Teleport to="body">
++      <div v-if="formOpen" class="records-modal-backdrop" @click.self="closeForm">
++        <section class="records-modal" role="dialog" aria-modal="true" :aria-label="formMode === 'create' ? '新增日常记录' : '编辑日常记录'">
++          <header class="records-modal-head"><div><span class="overline">DAILY LOG</span><h2>{{ formMode === 'create' ? '新增记录' : '编辑记录' }}</h2><p>填写领域、日期、投入时间与记录内容。</p></div><button type="button" class="records-icon-button" aria-label="关闭" :disabled="saving" @click="closeForm">×</button></header>
++          <form class="records-form" @submit.prevent="submitForm">
++            <label class="records-field records-field-full">记录标题 <b>*</b><input v-model="form.title" type="text" required maxlength="120" placeholder="例如：梳理本周项目计划" /></label>
++            <div class="records-form-row">
++              <label class="records-field">所属领域<select v-model="form.domain"><option value="工作">工作</option><option value="学习">学习</option><option value="生活">生活</option></select></label>
++              <label class="records-field">日期<input v-model="form.date" type="date" required /></label>
++            </div>
++            <div class="records-form-row">
++              <label class="records-field">用时（分钟，可选）<input v-model.number="form.minutes" type="number" min="0" max="1440" step="1" /></label>
++              <label class="records-field">分类 / 标签<input v-model="form.category" type="text" maxlength="60" placeholder="如：项目推进 / 会议沟通" /></label>
++            </div>
++            <label class="records-field records-field-full">记录内容<textarea v-model="form.content" rows="5" placeholder="记下进展、收获、感受或遇到的问题。"></textarea></label>
++            <label class="records-field records-field-full">下一步 / 待办<textarea v-model="form.next" rows="3" placeholder="下一步准备做什么？"></textarea></label>
++            <p v-if="formError" class="records-form-error" role="alert">{{ formError }}</p>
++            <footer class="records-modal-actions"><button type="button" class="button button-secondary" :disabled="saving" @click="closeForm">取消</button><button type="submit" class="button button-primary" :disabled="saving">{{ saving ? '保存中…' : '保存记录' }}</button></footer>
++          </form>
++        </section>
++      </div>
++
++      <div v-if="selectedRecord" class="records-modal-backdrop" @click.self="selectedRecordId = ''">
++        <section class="records-modal records-detail-modal" role="dialog" aria-modal="true" aria-label="日常记录详情">
++          <header class="records-modal-head"><div><span class="overline">RECORD DETAIL</span><h2>记录详情</h2><p>回看这条记录的背景、进展与下一步。</p></div><button type="button" class="records-icon-button" aria-label="关闭" @click="selectedRecordId = ''">×</button></header>
++          <div class="records-detail-top"><span class="records-detail-date">{{ shortDate(selectedRecord.date) }}</span><div><h3>{{ selectedRecord.title }}</h3><p>{{ selectedRecord.date }}</p></div></div>
++          <div class="records-detail-meta"><span>{{ selectedRecord.domain || '学习' }}</span><span v-if="selectedRecord.category">{{ selectedRecord.category }}</span><span v-if="selectedRecord.minutes > 0">{{ selectedRecord.minutes }} 分钟</span><span v-if="selectedRecord.updatedAt">已编辑</span></div>
++          <section class="records-detail-section"><h3>记录内容</h3><p :class="{ muted: !selectedRecord.content }">{{ selectedRecord.content || '尚未补充内容。' }}</p></section>
++          <section class="records-detail-section"><h3>下一步 / 待办</h3><p :class="{ muted: !selectedRecord.next }">{{ selectedRecord.next || '尚未设置下一步。' }}</p></section>
++          <footer class="records-modal-actions records-detail-actions"><button type="button" class="button button-danger-ghost" @click="deleteRecord(selectedRecord)">删除记录</button><span></span><button type="button" class="button button-secondary" @click="selectedRecordId = ''">关闭</button><button type="button" class="button button-primary" @click="openEdit(selectedRecord)">编辑记录</button></footer>
++        </section>
++      </div>
++    </Teleport>
++  </div>
++</template>
++
++<style scoped>
++.records-page{gap:18px}.records-intro{align-items:center}.records-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.records-stat{display:flex;flex-direction:column;gap:5px;padding:17px 19px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}.records-stat>span{font-size:10px;color:var(--muted)}.records-stat>strong{font-size:24px;font-weight:650;letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}.records-stat>small{font-size:10px;color:#929d95}.records-calendar-panel{display:grid;gap:15px}.records-calendar-head,.records-day-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}.records-calendar-head h3,.records-day-heading h3{font-size:16px;margin:4px 0}.records-calendar-head p,.records-day-heading p{font-size:11px;color:var(--muted);margin:4px 0 0}.records-month-control{display:flex;align-items:center;gap:12px}.records-month-control strong{min-width:112px;text-align:center;font-size:13px}.records-icon-button{width:34px;height:34px;border:1px solid #e0e8e1;border-radius:10px;background:#fff;color:#4b6957;font-size:21px;line-height:1;cursor:pointer}.records-icon-button:hover{background:#eff5f0;border-color:#cbdccc}.records-icon-button:disabled{opacity:.5;cursor:not-allowed}.records-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.records-legend,.records-filters{display:flex;align-items:center;gap:13px}.records-legend span{display:flex;align-items:center;gap:6px;font-size:10px;color:#78857d}.records-legend i,.records-domain-mark{width:8px;height:8px;border-radius:50%;display:inline-block}.domain-work{background:#699c7d}.domain-study{background:#89a0c8}.domain-life{background:#d5a36e}.records-domain-mark.domain-工作{background:#699c7d}.records-domain-mark.domain-学习{background:#89a0c8}.records-domain-mark.domain-生活{background:#d5a36e}.records-filters label{display:flex;align-items:center;gap:7px;font-size:10px;color:#75827a}.records-filters input,.records-filters select{min-width:120px;padding:7px 9px;border:1px solid #dfe7e0;border-radius:8px;background:#fff;color:#35443b;font:inherit;font-size:10px}.records-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid #edf0ed;border-left:1px solid #edf0ed}.records-weekday{padding:9px 4px;text-align:center;font-size:10px;font-weight:650;color:#85928a;background:#f8faf8;border-right:1px solid #edf0ed;border-bottom:1px solid #edf0ed}.records-calendar-cell{min-width:0;min-height:100px;padding:7px 6px 6px;background:#fff;border-right:1px solid #edf0ed;border-bottom:1px solid #edf0ed}.records-calendar-cell.is-selected{background:#f4f8f4;box-shadow:inset 0 0 0 1px #a8c6ad}.records-calendar-cell.is-empty{background:#fafbfa}.records-calendar-day{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 2px 5px;border:0;background:transparent;color:#536259;font:inherit;cursor:pointer}.records-calendar-day>span{font-size:11px;font-weight:650}.records-calendar-day>small{font-size:9px;color:#849188}.records-calendar-events{display:grid;gap:3px}.records-calendar-event{display:flex;align-items:center;gap:4px;width:100%;min-width:0;padding:3px 5px;border:0;border-radius:4px;text-align:left;cursor:pointer;font:inherit;font-size:9px}.records-calendar-event i{width:5px;height:5px;border-radius:50%;flex:none;background:currentColor}.records-calendar-event span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.records-calendar-event.domain-工作{background:#edf5ef;color:#497a5a}.records-calendar-event.domain-学习{background:#eff2f9;color:#647da9}.records-calendar-event.domain-生活{background:#fbf3e8;color:#a77a42}.records-calendar-more{justify-self:start;padding:1px 4px;border:0;background:transparent;color:#477958;font-size:9px;cursor:pointer}.records-calendar-hint{font-size:10px;color:#9aa49d}.records-day-panel{display:grid;gap:13px}.records-day-list{display:grid}.records-day-item{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #edf0ed}.records-day-item:last-child{border-bottom:0}.records-domain-mark{width:9px;height:9px;flex:none}.records-day-open{display:grid;gap:4px;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}.records-day-open strong{font-size:12px;color:#334239}.records-day-open small{font-size:10px;color:#829087}.records-day-open>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#89958d}.records-row-action{padding:6px 9px;border:1px solid #e2e9e3;border-radius:7px;background:#fff;color:#55715e;font-size:10px;cursor:pointer}.records-row-action:hover{background:#eff5f0}.records-row-action.danger{color:#a46152}.records-row-action.danger:hover{background:#fff3f0;border-color:#f0d8d2}.records-empty{display:flex;flex-direction:column;align-items:center;gap:7px;padding:27px 10px;text-align:center}.records-empty-mark{font-size:22px;color:#79a184}.records-empty strong{font-size:12px;color:#536158}.records-empty p{margin:0 0 6px;font-size:10px;color:#8b978f}.records-message{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-radius:10px;font-size:11px;line-height:1.6}.records-notice{border:1px solid #d8eadd;background:#edf6ef;color:#2d6547}.records-error{border:1px solid #f0d7d1;background:#fff3f1;color:#934f43}.records-message button{border:0;background:transparent;color:inherit;font-size:17px;cursor:pointer}.records-undo-toast{position:fixed;z-index:80;right:24px;bottom:24px;display:flex;align-items:center;gap:11px;min-width:285px;max-width:min(440px,calc(100vw - 30px));padding:13px 15px 16px;border:1px solid #dce7dd;border-radius:13px;background:#fff;box-shadow:0 12px 35px rgba(31,55,39,.16)}.records-undo-symbol{font-size:19px;color:#477b58}.records-undo-copy{display:grid;gap:3px;flex:1}.records-undo-copy strong{font-size:11px;color:#3e4c42}.records-undo-copy small{font-size:10px;color:#8b978f}.records-undo-toast>button{padding:6px 10px;border:0;border-radius:7px;background:#edf5ee;color:#36724c;font-size:10px;font-weight:650;cursor:pointer}.records-undo-progress{position:absolute;bottom:0;left:0;width:100%;height:3px;overflow:hidden;border-radius:0 0 13px 13px;background:#edf2ed}.records-undo-progress i{display:block;height:100%;background:#79a787;transition:width .2s linear}.records-modal-backdrop{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:18px;background:rgba(23,37,29,.42);backdrop-filter:blur(4px)}.records-modal{width:min(660px,100%);max-height:min(90vh,900px);overflow:auto;padding:23px 25px 22px;border:1px solid rgba(255,255,255,.6);border-radius:18px;background:#fff;box-shadow:0 24px 80px rgba(19,37,25,.24)}.records-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:17px;border-bottom:1px solid #edf0ed}.records-modal-head h2{font-size:20px;margin:5px 0 4px}.records-modal-head p{font-size:11px;color:#87938b;margin:0}.records-form{display:grid;gap:13px;padding-top:18px}.records-field{display:grid;gap:6px;min-width:0;font-size:11px;font-weight:600;color:#5a685f}.records-field>b{display:inline;color:#b36a56}.records-field input,.records-field select,.records-field textarea{width:100%;min-width:0;padding:10px 11px;border:1px solid #dfe7e1;border-radius:9px;background:#fff;color:#334239;font:inherit;font-size:12px;outline:none}.records-field textarea{resize:vertical;min-height:80px;line-height:1.65}.records-field input:focus,.records-field select:focus,.records-field textarea:focus{border-color:#7bab89;box-shadow:0 0 0 3px #edf5ee}.records-field-full{grid-column:1/-1}.records-form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.records-form-error{margin:0;padding:9px 11px;border-radius:8px;background:#fff3f1;color:#944e42;font-size:10px}.records-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;margin-top:6px;padding-top:15px;border-top:1px solid #edf0ed}.records-detail-modal{width:min(620px,100%)}.records-detail-top{display:flex;align-items:center;gap:14px;padding:19px 0 13px}.records-detail-date{display:grid;place-items:center;min-width:65px;height:54px;padding:4px;border-radius:11px;background:#edf5ee;color:#477b58;font-size:12px;font-weight:650}.records-detail-top h3{margin:0;font-size:16px}.records-detail-top p{margin:5px 0 0;color:#929d95;font-size:10px}.records-detail-meta{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:15px;border-bottom:1px solid #edf0ed}.records-detail-meta span{padding:5px 8px;border-radius:6px;background:#f4f7f4;color:#68766d;font-size:10px}.records-detail-section{padding:14px 0;border-bottom:1px solid #edf0ed}.records-detail-section h3{margin:0 0 8px;font-size:12px}.records-detail-section p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#55635a;font-size:12px;line-height:1.8}.records-detail-section p.muted{color:#a0aaa3}.records-detail-actions{justify-content:space-between}.records-detail-actions>span{flex:1}.button-danger-ghost{border:1px solid #f0ded9;background:#fff7f5;color:#9c5143}.button-danger-ghost:hover{background:#ffefec}
++@media(max-width:760px){.records-toolbar{align-items:flex-start;flex-direction:column}.records-calendar-cell{min-height:82px;padding:5px 4px}.records-calendar-event{padding:3px}.records-calendar-event span{font-size:8px}.records-calendar-day>small{font-size:8px}.records-undo-toast{right:12px;bottom:12px}.records-modal{padding:19px 17px}}
++@media(max-width:540px){.records-stats{grid-template-columns:1fr 1fr}.records-stat:last-child{grid-column:1/-1}.records-stat{padding:12px}.records-stat>strong{font-size:20px}.records-calendar-head{align-items:flex-start;flex-direction:column}.records-month-control{width:100%;justify-content:space-between}.records-month-control strong{flex:1}.records-filters{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}.records-filters label{display:grid;gap:5px;min-width:0}.records-filters input,.records-filters select{width:100%;min-width:0}.records-calendar-cell{min-height:62px;padding:4px 2px}.records-calendar-day>span{font-size:10px}.records-calendar-day>small{display:none}.records-calendar-event{justify-content:center;padding:3px 2px}.records-calendar-event span{display:none}.records-calendar-event i{width:6px;height:6px}.records-calendar-more{font-size:8px;padding:0 2px}.records-calendar-hint{font-size:9px}.records-day-heading{align-items:flex-start}.records-day-heading .button{white-space:nowrap;font-size:10px}.records-day-item{gap:7px}.records-day-open>span{max-width:160px}.records-row-action{padding:5px 6px;font-size:9px}.records-form-row{grid-template-columns:1fr}.records-modal-backdrop{padding:10px}.records-modal{max-height:94vh;padding:17px 14px}.records-modal-actions{flex-wrap:wrap}.records-undo-toast{min-width:0;width:calc(100vw - 24px)}.records-detail-actions{justify-content:space-between}}
++</style>
+--- a/src/views/DashboardView.vue
++++ b/src/views/DashboardView.vue
+@@ -11,7 +11,30 @@
+   { key: 'resources', title: '资源收藏', desc: '链接 · 分类 · 标签', to: '/resources', icon: '↗' },
+   { key: 'notes', title: '知识库', desc: '知识卡片与附件引用', to: '/knowledge', icon: '▤' },
+ ] as const;
+-const lastRecords = computed(() => [...store.workspace.records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5));
++const domainActions = [
++  { name: '工作', description: '项目、任务、会议与协作过程', icon: '▣', tone: 'work' },
++  { name: '学习', description: '理解、练习、阅读与新知', icon: '⌘', tone: 'study' },
++  { name: '生活', description: '日常安排、体验与个人目标', icon: '☼', tone: 'life' },
++] as const;
++const mondayKey = computed(() => {
++  const date = new Date();
++  date.setHours(0, 0, 0, 0);
++  date.setDate(date.getDate() - (date.getDay() + 6) % 7);
++  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
++});
++const weekRecords = computed(() => store.workspace.records.filter((record) => record.date >= mondayKey.value));
++const weekMinutes = computed(() => weekRecords.value.reduce((total, record) => total + (Number(record.minutes) || 0), 0));
++const domainCounts = computed(() => ({
++  工作: weekRecords.value.filter((record) => (record.domain || '学习') === '工作').length,
++  学习: weekRecords.value.filter((record) => (record.domain || '学习') === '学习').length,
++  生活: weekRecords.value.filter((record) => (record.domain || '学习') === '生活').length,
++}));
++const weekHoursLabel = computed(() => {
++  const hours = Math.floor(weekMinutes.value / 60);
++  const minutes = weekMinutes.value % 60;
++  return minutes ? (weekMinutes.value / 60).toFixed(1) : String(hours);
++});
++const lastRecords = computed(() => [...store.workspace.records].sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 5));
+ const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(new Date(`${value}T12:00:00`));
+ </script>
+ 
+@@ -31,6 +54,26 @@
+       <div><b>检测到旧版数据有更新</b><p>旧版工作台保存的数据与新架构副本不同。请先在旧版完成操作，再选择导入最新快照；新架构不会自动覆盖。</p></div>
+       <RouterLink to="/settings" class="text-link">前往数据迁移 →</RouterLink>
+     </div>
++
++    <section class="dashboard-weekly-strip" aria-label="本周概览">
++      <article><span>本周记录</span><strong>{{ weekRecords.length }}</strong><small>自周一以来</small></article>
++      <article><span>本周投入</span><strong>{{ weekHoursLabel }}<em> 小时</em></strong><small>工作、学习与生活</small></article>
++      <article><span>知识卡片</span><strong>{{ store.counts.notes }}</strong><small>沉淀经验与方法</small></article>
++      <article><span>资源收藏</span><strong>{{ store.counts.resources }}</strong><small>资料、工具与链接</small></article>
++    </section>
++
++    <section>
++      <div class="section-heading"><div><span class="overline">WORK · LEARN · LIVE</span><h3>三个生活领域</h3></div><RouterLink to="/records" class="text-link">记录总览 →</RouterLink></div>
++      <div class="dashboard-domain-grid">
++        <RouterLink v-for="domain in domainActions" :key="domain.name" class="dashboard-domain-card" :class="`tone-${domain.tone}`" :to="{ name: 'records', query: { create: domain.name } }">
++          <span class="dashboard-domain-icon">{{ domain.icon }}</span>
++          <span class="dashboard-domain-count">本周 {{ domainCounts[domain.name] }} 条</span>
++          <strong>{{ domain.name }}</strong>
++          <small>{{ domain.description }}</small>
++          <b>记录{{ domain.name }}进展 ↗</b>
++        </RouterLink>
++      </div>
++    </section>
+ 
+     <section>
+       <div class="section-heading"><div><span class="overline">WORKSPACE OVERVIEW</span><h3>个人工作区</h3></div><RouterLink to="/settings" class="text-link">数据管理 →</RouterLink></div>
+@@ -61,3 +104,25 @@
+     </section>
+   </div>
+ </template>
++
++
++<style scoped>
++.dashboard-weekly-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
++.dashboard-weekly-strip article{display:grid;gap:5px;padding:14px 16px;border:1px solid #e5ebe6;border-radius:12px;background:#fff}
++.dashboard-weekly-strip span,.dashboard-weekly-strip small{font-size:10px;color:#829087}
++.dashboard-weekly-strip strong{font-size:22px;line-height:1.2;color:#2d4939;font-variant-numeric:tabular-nums}
++.dashboard-weekly-strip em{font-size:11px;font-style:normal;font-weight:500;color:#75847b}
++.dashboard-domain-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
++.dashboard-domain-card{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:5px 10px;min-height:130px;padding:16px;border:1px solid #e4ebe5;border-radius:13px;background:#fff;color:#334239;box-shadow:0 6px 22px rgba(30,53,41,.035)}
++.dashboard-domain-card:hover{text-decoration:none;transform:translateY(-1px);border-color:#cbdacf}
++.dashboard-domain-icon{grid-row:span 2;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;font-size:18px}
++.dashboard-domain-count{justify-self:end;font-size:10px;color:#87948c}
++.dashboard-domain-card strong{font-size:15px}
++.dashboard-domain-card small{grid-column:1/-1;color:#839087;font-size:10px;line-height:1.5}
++.dashboard-domain-card>b{grid-column:1/-1;margin-top:5px;color:#3b7652;font-size:10px}
++.tone-work .dashboard-domain-icon{background:#edf5ef;color:#4e815e}
++.tone-study .dashboard-domain-icon{background:#eff2f9;color:#647da9}
++.tone-life .dashboard-domain-icon{background:#fbf3e8;color:#a77a42}
++@media(max-width:850px){.dashboard-weekly-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-domain-grid{grid-template-columns:1fr}}
++@media(max-width:540px){.dashboard-weekly-strip article{padding:11px}.dashboard-weekly-strip strong{font-size:19px}.dashboard-domain-card{min-height:112px}}
++</style>
+--- a/tests/css-structure.test.mjs
++++ b/tests/css-structure.test.mjs
+@@ -9,7 +9,8 @@
+ 
+ test('all project CSS files have balanced blocks, brackets and strings', async () => {
+   const result = await checkProjectCss(projectRoot);
+-  assert.ok(result.filesChecked >= 2, `expected app and legacy CSS; checked ${result.filesChecked}`);
++  assert.ok(result.filesChecked >= 2, `expected app and legacy style sources; checked ${result.filesChecked}`);
++  assert.ok(result.stylesChecked >= 3, `expected global, legacy and Vue component styles; checked ${result.stylesChecked}`);
+   assert.deepEqual(result.failures, []);
+ });
+ 
+new file mode 100644
+--- /dev/null
++++ b/tests/records-domain.test.mjs
+@@ -0,0 +1,88 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {
++  buildMonthCalendar,
++  currentLocalDate,
++  isValidIsoDate,
++  normalizeRecordInput,
++  shiftMonth,
++  sortRecords,
++  summarizeRecords,
++  toLocalDate,
++} from '../src/domain/records/record-utils.mjs';
++
++const sample = [
++  { id: 'r1', title: '工作计划', date: '2026-12-10', minutes: 60, domain: '工作', createdAt: '2026-12-10T08:00:00.000Z' },
++  { id: 'r2', title: '阅读', date: '2026-12-10', minutes: 35, domain: '学习', createdAt: '2026-12-10T09:00:00.000Z' },
++  { id: 'r3', title: '散步', date: '2026-12-09', minutes: 25, domain: '生活', createdAt: '2026-12-09T08:00:00.000Z' },
++];
++
++test('date validation rejects impossible dates and accepts leap days', () => {
++  assert.equal(isValidIsoDate('2024-02-29'), true);
++  assert.equal(isValidIsoDate('2025-02-29'), false);
++  assert.equal(isValidIsoDate('2026-04-31'), false);
++  assert.equal(isValidIsoDate('2026-12-10'), true);
++  assert.equal(isValidIsoDate('0040-02-29'), true);
++  assert.equal(isValidIsoDate('0041-02-29'), false);
++  assert.ok(toLocalDate('0040-02-29') instanceof Date);
++  assert.equal(toLocalDate('0040-02-30'), null);
++});
++
++test('month navigation correctly crosses year boundaries', () => {
++  assert.equal(shiftMonth('2026-01', -1), '2025-12');
++  assert.equal(shiftMonth('2026-12', 1), '2027-01');
++  assert.equal(shiftMonth('0040-01', -1), '0039-12');
++  assert.throws(() => shiftMonth('0000-01', -1), /supported YYYY-MM range/);
++  assert.throws(() => shiftMonth('2026-13', 1), /invalid month/);
++});
++
++test('month calendar starts on Monday and contains complete week rows', () => {
++  const february = buildMonthCalendar('2024-02');
++  assert.equal(february.length % 7, 0);
++  assert.equal(february.filter(Boolean).length, 29);
++  assert.equal(february.filter(Boolean)[0], '2024-02-01');
++  assert.equal(february.at(-1), null);
++  const march = buildMonthCalendar('2026-03');
++  assert.equal(march.length % 7, 0);
++  assert.equal(march.filter(Boolean).length, 31);
++});
++
++test('record form validation normalizes content and enforces field limits', () => {
++  const result = normalizeRecordInput({
++    title: '  今日复盘  ', date: '2026-12-10', minutes: 45,
++    domain: '工作', category: ' 项目 ', content: '完成第一阶段', next: '继续验证',
++  });
++  assert.deepEqual(result, {
++    title: '今日复盘', date: '2026-12-10', minutes: 45,
++    domain: '工作', category: '项目', content: '完成第一阶段', next: '继续验证',
++  });
++  assert.throws(() => normalizeRecordInput({ title: ' ', date: '2026-12-10', minutes: 0 }), /标题/);
++  assert.throws(() => normalizeRecordInput({ title: 'x', date: '2026-02-31', minutes: 0 }), /日期/);
++  assert.throws(() => normalizeRecordInput({ title: 'x', date: '2026-12-10', minutes: 1441 }), /用时/);
++  assert.throws(() => normalizeRecordInput({ title: 'x', date: '2026-12-10', minutes: 1.5 }), /整数分钟/);
++  assert.equal(normalizeRecordInput({ title: 'x', date: '2026-12-10', minutes: 0, content: 'a'.repeat(100_001) }).content.length, 100_001);
++});
++
++test('daily statistics apply domain filters and aggregate daily and monthly minutes', () => {
++  assert.deepEqual(summarizeRecords(sample, '2026-12', '2026-12-10', '全部'), {
++    totalCount: 3, totalMinutes: 120, monthCount: 3, monthMinutes: 120, dayCount: 2, dayMinutes: 95,
++  });
++  assert.deepEqual(summarizeRecords(sample, '2026-12', '2026-12-10', '工作'), {
++    totalCount: 1, totalMinutes: 60, monthCount: 1, monthMinutes: 60, dayCount: 1, dayMinutes: 60,
++  });
++});
++
++test('record ordering uses date and creation time while preserving original order on ties', () => {
++  const sorted = sortRecords(sample);
++  assert.deepEqual(sorted.map((item) => item.id), ['r2', 'r1', 'r3']);
++  const tied = sortRecords([
++    { id: 'first', date: '2026-12-10', createdAt: '2026-12-10T09:00:00.000Z' },
++    { id: 'second', date: '2026-12-10', createdAt: '2026-12-10T09:00:00.000Z' },
++  ]);
++  assert.deepEqual(tied.map((item) => item.id), ['first', 'second']);
++});
++
++test('current local date uses local calendar fields, not UTC date slicing', () => {
++  const lateLocal = new Date(2026, 11, 10, 23, 59, 0);
++  assert.equal(currentLocalDate(lateLocal), '2026-12-10');
++});
+--- a/tests/repository-security.test.mjs
++++ b/tests/repository-security.test.mjs
+@@ -35,3 +35,32 @@
+   assert.match(source, /public\s*=\s*false/i);
+   assert.match(source, /storage\.foldername\(name\)/i);
+ });
++
++test('workspace mutations reject stale IndexedDB snapshots and changed legacy mirrors', async () => {
++  const repository = await read('../src/infrastructure/db/workspaceRepository.ts');
++  const store = await read('../src/stores/workspace.ts');
++  assert.match(repository, /current\.fingerprint !== expectedFingerprint/);
++  assert.match(store, /workspaceFingerprint\(workspace\.value\)/);
++  assert.match(store, /assertLegacyMirrorMatches\(expectedFingerprint\)/);
++  assert.match(store, /legacyUpdateAvailable\.value = true/);
++  assert.match(store, /本次保存已停止/);
++});
++
++test('daily record edits retain optimistic snapshot protection and delete undo state', async () => {
++  const store = await read('../src/stores/workspace.ts');
++  assert.match(store, /JSON\.stringify\(current\) !== JSON\.stringify\(expectedRecord\)/);
++  assert.match(store, /RECORD_UNDO_WINDOW_MS = 10_000/);
++  assert.match(store, /sessionStorage\.setItem\(RECORD_UNDO_KEY/);
++  assert.match(store, /undoDeleteRecord/);
++});
++
++
++test('dashboard keeps weekly work-life summaries and domain-specific record shortcuts', async () => {
++  const dashboard = await read('../src/views/DashboardView.vue');
++  const records = await read('../src/views/RecordsView.vue');
++  assert.match(dashboard, /本周记录/);
++  assert.match(dashboard, /本周投入/);
++  assert.match(dashboard, /query: \{ create: domain\.name \}/);
++  assert.match(records, /route\.query\.create/);
++  assert.match(records, /form\.value\.domain = requestedDomain/);
++});

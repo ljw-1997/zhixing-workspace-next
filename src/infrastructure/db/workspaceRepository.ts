@@ -1,9 +1,77 @@
-import { database, type RecoveryRow, type WorkspaceRow } from './database';
+import Dexie, { type Table } from 'dexie';
 import type { WorkspaceV5 } from '../../domain/workspace/types';
-import { workspaceFingerprint } from '../../domain/workspace/workspace-normalizer.mjs';
+import { normalizeWorkspace, workspaceFingerprint } from '../../domain/workspace/workspace-normalizer.mjs';
+
+export interface WorkspaceRow {
+  id: 'active';
+  schemaVersion: 5;
+  state: WorkspaceV5;
+  source: 'legacy-localStorage' | 'json-import' | 'fresh' | 'remote-pull';
+  fingerprint: string;
+  updatedAt: string;
+}
+
+export interface RecoveryRow {
+  id: string;
+  reason: string;
+  source: string;
+  raw: string;
+  createdAt: string;
+}
+
+export interface MetadataRow { key: string; value: string; updatedAt: string }
+
+class ZhixingDatabase extends Dexie {
+  workspaces!: Table<WorkspaceRow, string>;
+  recovery!: Table<RecoveryRow, string>;
+  metadata!: Table<MetadataRow, string>;
+
+  constructor() {
+    super('zhixing-workspace-next');
+    this.version(1).stores({
+      workspaces: '&id, schemaVersion, updatedAt',
+      recovery: '&id, createdAt, source',
+      metadata: '&key, updatedAt',
+    });
+  }
+}
+
+export const database = new ZhixingDatabase();
 
 export async function getWorkspaceRow(): Promise<WorkspaceRow | undefined> {
   return database.workspaces.get('active');
+}
+
+/**
+ * Atomically reads, clones, validates, fingerprints and writes the current workspace.
+ * IndexedDB serializes concurrent read/write transactions, avoiding lost updates from
+ * two Vue components or tabs that save at nearly the same time.
+ */
+export async function mutateWorkspace<T>(
+  mutator: (draft: WorkspaceV5) => T,
+  expectedFingerprint: string,
+): Promise<{ row: WorkspaceRow; result: T }> {
+  return database.transaction('rw', database.workspaces, async () => {
+    const current = await database.workspaces.get('active');
+    if (!current) throw new Error('本地工作区尚未初始化，请刷新页面后重试。');
+    if (current.fingerprint !== expectedFingerprint) {
+      throw new Error('工作区已在另一个浏览器标签页中更新。为避免覆盖，请刷新页面后重新检查最新数据。');
+    }
+
+    const draft = structuredClone(current.state) as WorkspaceV5;
+    const result = mutator(draft);
+    const validated = normalizeWorkspace(draft, { strict: true });
+    const row: WorkspaceRow = {
+      ...current,
+      id: 'active',
+      schemaVersion: 5,
+      state: validated,
+      fingerprint: workspaceFingerprint(validated),
+      updatedAt: new Date().toISOString(),
+    };
+    await database.workspaces.put(row);
+    return { row, result };
+  });
 }
 
 export async function saveWorkspace(
@@ -11,13 +79,14 @@ export async function saveWorkspace(
   source: WorkspaceRow['source'],
   options: { overwrite?: boolean; recoveryReason?: string } = {},
 ): Promise<WorkspaceRow> {
+  const validated = normalizeWorkspace(state, { strict: true });
   const now = new Date().toISOString();
   const next: WorkspaceRow = {
     id: 'active',
     schemaVersion: 5,
-    state,
+    state: validated,
     source,
-    fingerprint: workspaceFingerprint(state),
+    fingerprint: workspaceFingerprint(validated),
     updatedAt: now,
   };
 

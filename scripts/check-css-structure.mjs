@@ -51,36 +51,53 @@ export function findCssDelimiterErrors(css) {
   return errors;
 }
 
-async function collectCssFiles(directory) {
+async function collectStyleSources(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
     if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const absolute = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...await collectCssFiles(absolute));
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.css')) files.push(absolute);
+    if (entry.isDirectory()) files.push(...await collectStyleSources(absolute));
+    else if (entry.isFile() && (entry.name.toLowerCase().endsWith('.css') || entry.name.toLowerCase().endsWith('.vue'))) files.push(absolute);
   }
   return files;
 }
 
 export async function checkProjectCss(root = projectRoot) {
-  const files = await collectCssFiles(root);
+  const files = await collectStyleSources(root);
   const failures = [];
+  let stylesChecked = 0;
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    for (const error of findCssDelimiterErrors(source)) failures.push({ file: path.relative(root, file), ...error });
+    const relative = path.relative(root, file);
+    if (file.toLowerCase().endsWith('.css')) {
+      stylesChecked += 1;
+      for (const error of findCssDelimiterErrors(source)) failures.push({ file: relative, ...error });
+      continue;
+    }
+    const styleMatches = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
+    const styleOpenCount = [...source.matchAll(/<style\b/gi)].length;
+    if (styleMatches.length !== styleOpenCount) {
+      failures.push({ file: relative, line: 1, column: 1, message: 'Unclosed Vue <style> block.' });
+    }
+    for (let index = 0; index < styleMatches.length; index += 1) {
+      stylesChecked += 1;
+      for (const error of findCssDelimiterErrors(styleMatches[index][1])) {
+        failures.push({ file: relative, ...error, message: `Vue style block ${index + 1}: ${error.message}` });
+      }
+    }
   }
-  return { filesChecked: files.length, failures };
+  return { filesChecked: files.length, stylesChecked, failures };
 }
 
 async function main() {
-  const { filesChecked, failures } = await checkProjectCss();
+  const { filesChecked, stylesChecked, failures } = await checkProjectCss();
   if (failures.length) {
     for (const failure of failures) process.stderr.write(`${failure.file}:${failure.line}:${failure.column}: ${failure.message}\n`);
     process.exitCode = 1;
     return;
   }
-  process.stdout.write(`CSS structure check passed (${filesChecked} CSS files).\n`);
+  process.stdout.write(`CSS structure check passed (${stylesChecked} styles across ${filesChecked} source files).\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();
