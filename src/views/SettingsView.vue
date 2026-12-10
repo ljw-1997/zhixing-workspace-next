@@ -119,6 +119,7 @@ async function removeConfig() {
   try {
     clearSupabaseConfig(); config.value = { url: '', publishableKey: '' };
     configured.value = false; user.value = null; remoteRevision.value = null;
+    await refreshWorkspaceSyncCoordinator();
     notice.value = 'Supabase 配置已从此浏览器移除；本地数据保持不变。';
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
@@ -277,6 +278,7 @@ async function importJson(event: Event) {
     const raw = await file.text();
     if (!window.confirm('导入 JSON 会替换当前本地工作区。替换前将自动保存恢复快照。媒体附件不包含在 JSON 中。继续吗？')) return;
     await store.importJson(raw);
+    acknowledgeExternalWorkspaceImport();
     remoteRevision.value = null;
     notice.value = 'JSON 数据已导入并通过 Schema v5 校验。';
   } catch (cause) { error.value = (cause as Error).message; }

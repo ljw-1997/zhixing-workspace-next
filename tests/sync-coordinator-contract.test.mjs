@@ -105,3 +105,35 @@ test('legacy edits freeze on unresolved external updates and offer export-before
   assert.match(legacyApp, /sync-reload-workspace/);
   assert.match(legacyApp, /export-data/);
 });
+
+
+test('auth refresh requests are not lost while another coordinator refresh is in flight', () => {
+  assert.match(coordinator, /let refreshRequested = false/);
+  assert.match(coordinator, /if \(refreshPromise\) \{\s*refreshRequested = true;\s*return refreshPromise;/);
+  assert.match(coordinator, /do \{\s*refreshRequested = false;\s*await runCoordinatorRefresh\(generation\);\s*\} while \(started && refreshRequested\)/);
+});
+
+test('polling and Realtime callbacks ignore results from a previous authenticated user', () => {
+  assert.match(coordinator, /const expectedUserId = activeUserId/);
+  assert.match(coordinator, /activeUserId !== expectedUserId/);
+  assert.match(coordinator, /remote\.user_id\.toLowerCase\(\) !== userId\.toLowerCase\(\)/);
+});
+
+test('removing Supabase configuration stops the active coordinator connection', () => {
+  const handler = settings.match(/async function removeConfig\(\)[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(handler, /clearSupabaseConfig\(\)/);
+  assert.match(handler, /await refreshWorkspaceSyncCoordinator\(\)/);
+});
+
+test('a successful JSON import clears the external-change coordinator lock', () => {
+  const handler = settings.match(/async function importJson\(event: Event\)[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(handler, /await store\.importJson\(raw\)/);
+  assert.match(handler, /acknowledgeExternalWorkspaceImport\(\)/);
+});
+
+
+test('revision reads verify the active Supabase user before applying metadata or snapshots', () => {
+  assert.match(coordinator, /const currentUser = await getSignedInUser\(\)/);
+  assert.match(coordinator, /currentUser\.id\.toLowerCase\(\) !== expectedUserId\.toLowerCase\(\)/);
+  assert.match(coordinator, /full\.user_id\.toLowerCase\(\) === expectedUserId\.toLowerCase\(\)/);
+});

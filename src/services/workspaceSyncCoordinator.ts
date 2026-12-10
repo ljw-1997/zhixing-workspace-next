@@ -64,6 +64,7 @@ let retryTimer: number | null = null;
 let retryAttempt = 0;
 let generation = 0;
 let refreshPromise: Promise<void> | null = null;
+let refreshRequested = false;
 let stopWorkspaceWatch: (() => void) | null = null;
 let broadcast: BroadcastChannel | null = null;
 let sourceId = '';
@@ -212,10 +213,17 @@ function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null
 }
 
 async function pollRemoteRevision(expectedGeneration: number) {
-  if (!started || expectedGeneration !== generation || !activeUserId || document.hidden) return;
+  const expectedUserId = activeUserId;
+  if (!started || expectedGeneration !== generation || !expectedUserId || document.hidden) return;
   try {
     const meta = await fetchRemoteWorkspaceRevision();
-    if (expectedGeneration !== generation) return;
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    const currentUser = await getSignedInUser();
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    if (!currentUser || currentUser.id.toLowerCase() !== expectedUserId.toLowerCase()) {
+      refreshRequested = true;
+      return;
+    }
     state.value.lastCheckedAt = new Date().toISOString();
     if (!meta) {
       if (latestRevision !== null && latestRevision > 0) {
@@ -228,27 +236,30 @@ async function pollRemoteRevision(expectedGeneration: number) {
     }
     if (isNewerRemoteRevision(meta.revision, latestRevision)) {
       const full = await fetchRemoteWorkspace();
-      if (expectedGeneration === generation && full) {
+      if (expectedGeneration === generation && activeUserId === expectedUserId && full
+        && full.user_id.toLowerCase() === expectedUserId.toLowerCase()) {
         handleRemoteSnapshot(full.revision, full.state, full.updated_at);
       }
     }
   } catch (error) {
-    if (expectedGeneration !== generation) return;
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
     setMessage('云端状态检查暂时失败；本地数据不受影响。' + String((error as Error)?.message || ''));
   }
 }
 
 async function establishRealtime(expectedGeneration: number) {
-  if (!started || expectedGeneration !== generation || !activeUserId) return;
+  const expectedUserId = activeUserId;
+  if (!started || expectedGeneration !== generation || !expectedUserId) return;
   await closeRemoteSubscription();
+  if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
   try {
     const stop = await subscribeToRemoteWorkspace(
       (revision, remoteState, updatedAt) => {
-        if (expectedGeneration !== generation) return;
+        if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
         handleRemoteSnapshot(revision, remoteState, updatedAt);
       },
       (status) => {
-        if (expectedGeneration !== generation) return;
+        if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
         if (status === 'SUBSCRIBED') {
           retryAttempt = 0;
           state.value.retryAttempt = 0;
@@ -260,7 +271,7 @@ async function establishRealtime(expectedGeneration: number) {
         }
       },
     );
-    if (expectedGeneration !== generation) {
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) {
       await stop();
       return;
     }
@@ -301,13 +312,24 @@ async function connectUser(userId: string, expectedGeneration: number) {
   state.value.connection = 'connecting';
   setMessage('正在读取当前账号的云端版本并建立变更监听…');
   const remote = await fetchRemoteWorkspace();
-  if (expectedGeneration !== generation) return;
+  if (expectedGeneration !== generation || activeUserId !== userId) return;
+  if (remote && remote.user_id.toLowerCase() !== userId.toLowerCase()) {
+    refreshRequested = true;
+    setMessage('读取云端期间检测到登录账号已切换，正在重新绑定当前账号的同步会话。');
+    return;
+  }
   if (remote) {
     latestRevision = null;
     handleRemoteSnapshot(remote.revision, remote.state, remote.updated_at);
   } else {
     const meta = await fetchRemoteWorkspaceRevision();
-    if (expectedGeneration !== generation) return;
+    if (expectedGeneration !== generation || activeUserId !== userId) return;
+    const currentUser = await getSignedInUser();
+    if (expectedGeneration !== generation || activeUserId !== userId) return;
+    if (!currentUser || currentUser.id.toLowerCase() !== userId.toLowerCase()) {
+      refreshRequested = true;
+      return;
+    }
     latestRevision = meta?.revision ?? 0;
     state.value.remoteRevision = latestRevision;
     state.value.remoteUpdatedAt = meta?.updated_at || '';
@@ -323,11 +345,8 @@ async function connectUser(userId: string, expectedGeneration: number) {
   }
 }
 
-async function refreshCoordinator() {
-  if (!started) return;
-  if (refreshPromise) return refreshPromise;
-  const expectedGeneration = generation;
-  refreshPromise = (async () => {
+async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> {
+  if (!started || expectedGeneration !== generation) return;
     let client: SupabaseClient | null;
     try { client = await getSupabaseClient(); }
     catch (error) {
@@ -387,13 +406,34 @@ async function refreshCoordinator() {
       scheduleReconnect(expectedGeneration);
       startPolling(expectedGeneration);
     }
-  })().finally(() => { refreshPromise = null; });
+
+}
+
+function refreshCoordinator(): Promise<void> {
+  if (!started) return Promise.resolve();
+  if (refreshPromise) {
+    refreshRequested = true;
+    return refreshPromise;
+  }
+  refreshPromise = (async () => {
+    do {
+      refreshRequested = false;
+      await runCoordinatorRefresh(generation);
+    } while (started && refreshRequested);
+  })().finally(() => {
+    refreshPromise = null;
+    if (started && refreshRequested) {
+      refreshRequested = false;
+      void refreshCoordinator();
+    }
+  });
   return refreshPromise;
 }
 
 export function startWorkspaceSyncCoordinator(workspaceStore: WorkspaceStoreAdapter): () => void {
   if (started) return stopWorkspaceSyncCoordinator;
   started = true;
+  refreshRequested = false;
   store = workspaceStore;
   sourceId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID()
@@ -463,6 +503,7 @@ export function stopWorkspaceSyncCoordinator() {
   activeUserId = '';
   latestRevision = null;
   refreshPromise = null;
+  refreshRequested = false;
   store = null;
   localFingerprint = '';
   acknowledgedFingerprint = '';
