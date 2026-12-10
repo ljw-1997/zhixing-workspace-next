@@ -17,11 +17,18 @@ export function normalizeLegacyWorkspaceMediaMime(value) {
   return ZIP_ALIASES.has(mime) ? 'application/zip' : mime;
 }
 
+export function getWorkspaceMediaDataMime(reference) {
+  if (typeof reference !== 'string') throw new Error('内嵌媒体引用不是文本。');
+  const match = DATA_MEDIA_RE.exec(reference);
+  if (!match) throw new Error('发现无法识别的旧版 Base64 附件；为防止数据丢失，已停止云端写入。');
+  return normalizeLegacyWorkspaceMediaMime(match[1]);
+}
+
 export function parseWorkspaceMediaDataUrl(reference, maxBytes = MAX_PRIVATE_MEDIA_BYTES) {
   if (typeof reference !== 'string') throw new Error('内嵌媒体引用不是文本。');
   const match = DATA_MEDIA_RE.exec(reference);
   if (!match) throw new Error('发现无法识别的旧版 Base64 附件；为防止数据丢失，已停止云端写入。');
-  const mime = normalizeLegacyWorkspaceMediaMime(match[1]);
+  const mime = getWorkspaceMediaDataMime(reference);
   const encoded = match[2];
   // Reject obviously oversized Base64 payloads before allocating the decoded copy.
   if (encoded.length > Math.ceil(maxBytes * 4 / 3) + 8) {
