@@ -10,7 +10,7 @@ const MIME_TO_EXTENSION = Object.freeze({
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
   'image/avif': 'avif', 'image/bmp': 'bmp', 'application/pdf': 'pdf',
   'text/plain': 'txt', 'text/csv': 'csv', 'text/markdown': 'md',
-  'application/json': 'json', 'application/zip': 'zip', 'application/gzip': 'gz',
+  'application/json': 'json', 'application/octet-stream': 'bin', 'application/zip': 'zip', 'application/gzip': 'gz',
   'application/msword': 'doc', 'application/vnd.ms-excel': 'xls',
   'application/vnd.ms-powerpoint': 'ppt',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
