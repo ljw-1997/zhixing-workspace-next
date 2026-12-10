@@ -218,6 +218,12 @@ async function pollRemoteRevision(expectedGeneration: number) {
   try {
     const meta = await fetchRemoteWorkspaceRevision();
     if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    const currentUser = await getSignedInUser();
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    if (!currentUser || currentUser.id.toLowerCase() !== expectedUserId.toLowerCase()) {
+      refreshRequested = true;
+      return;
+    }
     state.value.lastCheckedAt = new Date().toISOString();
     if (!meta) {
       if (latestRevision !== null && latestRevision > 0) {
@@ -230,7 +236,8 @@ async function pollRemoteRevision(expectedGeneration: number) {
     }
     if (isNewerRemoteRevision(meta.revision, latestRevision)) {
       const full = await fetchRemoteWorkspace();
-      if (expectedGeneration === generation && activeUserId === expectedUserId && full) {
+      if (expectedGeneration === generation && activeUserId === expectedUserId && full
+        && full.user_id.toLowerCase() === expectedUserId.toLowerCase()) {
         handleRemoteSnapshot(full.revision, full.state, full.updated_at);
       }
     }
@@ -317,6 +324,12 @@ async function connectUser(userId: string, expectedGeneration: number) {
   } else {
     const meta = await fetchRemoteWorkspaceRevision();
     if (expectedGeneration !== generation || activeUserId !== userId) return;
+    const currentUser = await getSignedInUser();
+    if (expectedGeneration !== generation || activeUserId !== userId) return;
+    if (!currentUser || currentUser.id.toLowerCase() !== userId.toLowerCase()) {
+      refreshRequested = true;
+      return;
+    }
     latestRevision = meta?.revision ?? 0;
     state.value.remoteRevision = latestRevision;
     state.value.remoteUpdatedAt = meta?.updated_at || '';
