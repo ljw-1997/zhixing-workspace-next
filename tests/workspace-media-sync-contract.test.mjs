@@ -19,7 +19,7 @@ test('Vue media preparation reuses stable local IDs and validates ownership of e
   assert.match(service, /getLocalMediaStore\(\)/);
   assert.match(service, /\.getBlob\(candidate\.source\)/);
   assert.match(service, /rewriteWorkspaceBackupMediaReferences/);
-  assert.match(service, /remaining.*indexeddb-media/);
+  assert.match(service, /remaining[\\s\\S]*indexeddb-media/);
 });
 
 test('media candidates are persisted before any bounded Storage upload begins', () => {
