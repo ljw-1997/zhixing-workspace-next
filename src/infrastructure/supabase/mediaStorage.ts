@@ -48,16 +48,6 @@ interface AuthenticatedStorageContext {
   ownerId: string;
 }
 
-const SUPPORTED_MIMES = new Set([
-  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
-  'application/pdf', 'text/plain', 'text/csv', 'text/markdown', 'application/json',
-  'application/zip', 'application/x-zip-compressed', 'application/x-zip',
-  'multipart/x-zip', 'application/gzip', 'application/octet-stream',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
-]);
 
 function safeName(value: unknown): string {
   return String(value || 'attachment.bin')
@@ -138,7 +128,10 @@ export async function uploadPrivateMediaObject(
     throw new Error('附件 MIME 类型不受支持；SVG、HTML 等可执行内容不能上传到知识媒体库。');
   }
   const name = safeName(options.name);
-  const stableObjectId = options.stableObjectId || crypto.randomUUID();
+  const stableObjectId = options.stableObjectId || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : '');
+  if (!stableObjectId) throw new Error('当前浏览器无法生成安全的媒体对象 ID，请升级浏览器后重试。');
   if (!isMediaUuid(stableObjectId)) throw new Error('媒体迁移 ID 无效，已拒绝上传。');
   const path = buildPrivateMediaObjectPath(ownerId, stableObjectId, mime, name);
   const objectName = path.slice(path.lastIndexOf('/') + 1);
