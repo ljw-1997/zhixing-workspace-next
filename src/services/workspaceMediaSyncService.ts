@@ -5,7 +5,7 @@ import {
   rewriteWorkspaceBackupMediaReferences,
 } from '../domain/backup/workspace-backup-utils.mjs';
 import { normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
-import { getStableLocalMediaId, buildPrivateMediaObjectPath, createPrivateMediaReference, parsePrivateMediaReference, isSupportedPrivateMediaMime, normalizePrivateMediaMime, getPrivateMediaExtension, assertPrivateMediaBlob } from '../domain/media/private-media-utils.mjs';
+import { getStableLocalMediaId, buildPrivateMediaObjectPath, createPrivateMediaReference, parsePrivateMediaReference, isSupportedPrivateMediaMime, getPrivateMediaExtension, assertPrivateMediaBlob } from '../domain/media/private-media-utils.mjs';
 import {
   getWorkspaceMediaDataMime,
   normalizeLegacyWorkspaceMediaMime,
@@ -221,7 +221,8 @@ export async function prepareWorkspaceMediaForCloud(
         mime: candidate.mime,
       });
       const parsed = parsePrivateMediaReference(uploaded.reference);
-      if (!parsed || parsed.ownerId !== ownerId || uploaded.path !== candidate.reference.replace('supabase-storage://knowledge-media/', '')) {
+      if (!parsed || parsed.ownerId !== ownerId || parsed.reference !== candidate.reference
+        || uploaded.path !== parsed.path) {
         throw new Error('Supabase Storage 返回的媒体路径与本次稳定上传路径不一致；已停止工作区推送。');
       }
       referenceMap.set(candidate.source, uploaded.reference);
