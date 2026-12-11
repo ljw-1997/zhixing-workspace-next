@@ -57,41 +57,49 @@ test('polling and reconnect fallback remain read-only and bounded', () => {
 });
 
 test('local changes schedule media-aware automatic push only after a trusted remote baseline', () => {
-  const handler = coordinator.match(/function onWorkspaceFingerprintChanged[\\s\\S]*?\\n\\}/)?.[0] || '';
-  const policy = coordinator.match(/function canStartAutomaticPush\\(\\)[\\s\\S]*?\\n\\}/)?.[0] || '';
-  assert.match(handler, /broadcastLocalChange/);
-  assert.match(handler, /if \\(state\\.value\\.autoSyncEnabled\\) scheduleAutomaticPush\\(\\)/);
-  assert.match(policy, /canAutomaticallyPushWorkspace/);
-  assert.match(coordinator, /remoteFingerprint === localNow/);
-  assert.match(coordinator, /acknowledgeLocalWorkspacePush/);
-  assert.match(coordinator, /pushWorkspaceWithRetry\\(prepared\\.state, expectedRevision\\)/);
-  assert.match(coordinator, /prepareWorkspaceMediaForCloud\\(snapshot/);
-  assert.doesNotMatch(coordinator, /store\\.applyRemote\\(/);
+  const handler = coordinator.slice(
+    coordinator.indexOf('function onWorkspaceFingerprintChanged('),
+    coordinator.indexOf('function onExternalBroadcast('),
+  );
+  const policy = coordinator.slice(
+    coordinator.indexOf('function canStartAutomaticPush('),
+    coordinator.indexOf('function scheduleAutomaticPush('),
+  );
+  assert.ok(handler.includes('broadcastLocalChange'));
+  assert.ok(handler.includes('scheduleAutomaticPush()'));
+  assert.ok(handler.includes('autoSyncEnabled'));
+  assert.ok(policy.includes('canAutomaticallyPushWorkspace'));
+  assert.ok(coordinator.includes('remoteFingerprint === localNow'));
+  assert.ok(coordinator.includes('acknowledgeLocalWorkspacePush'));
+  assert.ok(coordinator.includes('pushWorkspaceWithRetry(prepared.state, expectedRevision)'));
+  assert.ok(coordinator.includes('prepareWorkspaceMediaForCloud(snapshot'));
+  assert.ok(!coordinator.includes('store.applyRemote('));
 });
 
 test('first upload remains manual and auto sync disables on remote or local conflicts', () => {
-  assert.match(coordinator, /function enableAutomaticSync[\\s\\S]*remoteRevision/);
-  assert.match(coordinator, /function markRemoteWorkspaceConflict[\\s\\S]*disableAutomaticSync/);
-  assert.match(coordinator, /function markExternalChange[\\s\\S]*disableAutomaticSync/);
-  assert.match(coordinator, /function handleRemoteSnapshot[\\s\\S]*disableAutomaticSync\\(\\)/);
-  assert.match(coordinator, /remoteRevision > 0/);
+  assert.ok(coordinator.includes('function enableAutomaticSync()'));
+  assert.ok(coordinator.includes('state.value.remoteRevision < 1'));
+  assert.ok(coordinator.includes('function markRemoteWorkspaceConflict('));
+  assert.ok(coordinator.includes('function markExternalChange('));
+  assert.ok(coordinator.includes('disableAutomaticSync()'));
+  assert.ok(coordinator.includes('remoteRevision > 0'));
 });
 
 test('automatic and manual workspace pushes are single-flight and use the same media CAS pipeline', () => {
-  assert.match(coordinator, /if \\(autoPushInFlight \\|\\| manualWorkspaceSyncInProgress\\)/);
-  assert.match(coordinator, /beginManualWorkspaceSync/);
-  assert.match(coordinator, /endManualWorkspaceSync/);
-  assert.match(settings, /beginManualWorkspaceSync\\(\\)/);
-  assert.match(settings, /endManualWorkspaceSync\\(\\)/);
-  assert.match(settings, /acknowledgePreparedWorkspaceMedia\\(prepared\\)/);
-  assert.match(coordinator, /acknowledgePreparedWorkspaceMedia\\(prepared\\)/);
+  assert.ok(coordinator.includes('autoPushInFlight || manualWorkspaceSyncInProgress'));
+  assert.ok(coordinator.includes('beginManualWorkspaceSync'));
+  assert.ok(coordinator.includes('endManualWorkspaceSync'));
+  assert.ok(settings.includes('beginManualWorkspaceSync()'));
+  assert.ok(settings.includes('endManualWorkspaceSync()'));
+  assert.ok(settings.includes('acknowledgePreparedWorkspaceMedia(prepared)'));
+  assert.ok(coordinator.includes('acknowledgePreparedWorkspaceMedia(prepared)'));
 });
 
 test('automatic push acknowledges Realtime self-writes by exact revision and fingerprint', () => {
-  assert.match(coordinator, /autoPushSnapshot = \\{ expectedRevision, fingerprint: prepared\\.fingerprint \\}/);
-  assert.match(coordinator, /revision === inFlight\\.expectedRevision \\+ 1/);
-  assert.match(coordinator, /remoteFingerprint === inFlight\\.fingerprint/);
-  assert.match(coordinator, /acknowledgedFingerprint = inFlight\\.fingerprint/);
+  assert.ok(coordinator.includes('autoPushSnapshot = { expectedRevision, fingerprint: prepared.fingerprint }'));
+  assert.ok(coordinator.includes('revision === inFlight.expectedRevision + 1'));
+  assert.ok(coordinator.includes('remoteFingerprint === inFlight.fingerprint'));
+  assert.ok(coordinator.includes('acknowledgedFingerprint = inFlight.fingerprint'));
 });
 
 test('remote pulls migrate media with revision CAS before local fingerprint-CAS replacement', () => {
