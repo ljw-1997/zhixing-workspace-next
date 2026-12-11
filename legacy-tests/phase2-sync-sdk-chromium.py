@@ -37,14 +37,29 @@ with sync_playwright() as p:
     sdk_requests = []
     page.on('request', lambda request: sdk_requests.append(request.url) if 'supabase-js' in request.url else None)
     page.route(SDK_URL, lambda route: route.fulfill(status=200, content_type='application/javascript', body=MOCK_SDK))
+    page.add_script_tag(content=(ROOT / 'public-key.js').read_text(encoding='utf-8'))
     page.add_script_tag(content=SYNC_CLIENT)
     page.wait_for_function('window.EmbeddedSync && window.EmbeddedSync.getStatus().mode === "unconfigured"')
     assert not sdk_requests, sdk_requests
     before = page.evaluate('window.EmbeddedSync.getStatus()')
     assert before['sdkReady'] is False, before
 
+    rejected_service_role = page.evaluate(r"""async () => {
+      const header = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0';
+      const payload = 'eyJyb2xlIjoic2VydmljZV9yb2xlIn0';
+      try {
+        await window.EmbeddedSync.configure('https://example-project.supabase.co', header + '.' + payload + '.test');
+        return false;
+      } catch (error) {
+        return /service_role|secret/.test(String(error && error.message || error));
+      }
+    }""")
+    assert rejected_service_role is True, 'service_role JWT must be rejected by the browser-side public-key validator'
+    assert len(sdk_requests) == 0, 'rejected privileged key must not load the Supabase SDK'
+
     configured = page.evaluate(r"""async () => {
-      await window.EmbeddedSync.configure('https://example-project.supabase.co', 'sb_publishable_test_key');
+      const anonKey = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJyb2xlIjoiYW5vbiJ9.test';
+      await window.EmbeddedSync.configure('https://example-project.supabase.co', anonKey);
       return window.EmbeddedSync.getStatus();
     }""")
     assert len(sdk_requests) == 1, sdk_requests
