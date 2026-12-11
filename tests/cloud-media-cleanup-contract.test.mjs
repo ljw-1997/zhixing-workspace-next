@@ -81,7 +81,7 @@ test('cleanup has no elapsed-time retention or local grace ledger requirement', 
   assert.doesNotMatch(utility, /CLOUD_MEDIA_CLEANUP_GRACE_MS|reconcileCloudMediaCleanupGraceLedger/);
   assert.doesNotMatch(component, /24 小时|观察期|保护期/);
   assert.match(service, /localFingerprint && localFingerprint === remoteFingerprint/);
-  assert.ok(utility.includes('entry.pendingReconciliation === false'));
+  assert.ok(utility.includes('entry.pendingReconciliation !== false'));
   assert.ok(utility.includes('entry.reviewAsUnused !== true'));
   assert.ok(utility.includes('Date.parse'));
 });
