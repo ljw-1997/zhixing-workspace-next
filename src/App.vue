@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount } from 'vue';
-import { RouterLink, RouterView, useRoute } from 'vue-router';
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from './stores/workspace';
 import { startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
 
@@ -8,8 +8,21 @@ const store = useWorkspaceStore();
 const syncState = workspaceSyncState;
 let stopSyncCoordinator: (() => void) | null = null;
 const route = useRoute();
+const router = useRouter();
+const searchText = ref('');
+const profileInitial = computed(() => String(store.workspace.profileName || '我').trim().slice(0, 1) || '我');
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const pageTitle = computed(() => String(route.meta.title || '知行台'));
+
+watch(() => route.query.q, (value) => {
+  searchText.value = typeof value === 'string' ? value : '';
+}, { immediate: true });
+
+function submitGlobalSearch() {
+  const query = searchText.value.trim();
+  void router.push({ name: 'search', query: query ? { q: query } : {} });
+}
+
 
 const groups = [
   { label: '工作台', items: [{ to: '/', label: '总览', icon: '▦' }, { to: '/records', label: '日常记录', icon: '☷' }, { to: '/ledger', label: '记账', icon: '¥' }] },
@@ -47,10 +60,18 @@ onBeforeUnmount(() => { stopSyncCoordinator?.(); stopSyncCoordinator = null; });
 
     <main class="main-shell">
       <header class="topbar">
-        <div><span class="eyebrow">知行台 / WORKSPACE</span><h1>{{ pageTitle }}</h1></div>
-        <div class="topbar-status" :title="syncState.message">
-          <span class="status-dot" :class="store.recoveryRequired || syncState.externalChange || syncState.remoteChanged ? 'warning' : syncState.connection === 'connected' ? 'ready' : ''"></span>
-          <span>{{ store.recoveryRequired ? '数据恢复保护' : syncState.externalChange ? '检测到标签页更新' : syncState.remoteChanged ? '云端版本变化' : syncState.localDirty ? '本地待推送' : syncState.connection === 'connected' ? '云端监听在线' : syncState.connection === 'signed-out' ? '本地工作区' : '同步协调中' }}</span>
+        <div class="topbar-heading"><span class="eyebrow">知行台 / WORKSPACE</span><h1>{{ pageTitle }}</h1></div>
+        <div class="topbar-actions">
+          <form class="app-global-search" role="search" @submit.prevent="submitGlobalSearch">
+            <span aria-hidden="true">⌕</span>
+            <input v-model="searchText" type="search" aria-label="搜索整个工作区" placeholder="搜索记录、知识卡片、资源…" />
+            <button type="submit">搜索</button>
+          </form>
+          <div class="topbar-status" :title="syncState.message">
+            <span class="status-dot" :class="store.recoveryRequired || syncState.externalChange || syncState.remoteChanged ? 'warning' : syncState.connection === 'connected' ? 'ready' : ''"></span>
+            <span>{{ store.recoveryRequired ? '数据恢复保护' : syncState.externalChange ? '检测到标签页更新' : syncState.remoteChanged ? '云端版本变化' : syncState.localDirty ? '本地待推送' : syncState.connection === 'connected' ? '云端监听在线' : syncState.connection === 'signed-out' ? '本地工作区' : '同步协调中' }}</span>
+          </div>
+          <span class="app-profile-avatar" :title="store.workspace.profileName || '个人称呼'" aria-label="个人称呼">{{ profileInitial }}</span>
         </div>
       </header>
       <div v-if="store.loading && !store.initialized" class="loading-panel">正在安全读取本地工作区…</div>
@@ -68,3 +89,18 @@ onBeforeUnmount(() => { stopSyncCoordinator?.(); stopSyncCoordinator = null; });
     </main>
   </div>
 </template>
+
+
+<style scoped>
+.topbar-heading{min-width:0}
+.topbar-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}
+.app-global-search{display:flex;align-items:center;gap:8px;width:min(360px,30vw);min-width:190px;padding:7px 9px 7px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:#839087}
+.app-global-search>span{font-size:19px;line-height:1}
+.app-global-search input{width:100%;min-width:0;flex:1;border:0;outline:0;background:transparent;color:var(--ink);font-size:11px}
+.app-global-search input::-webkit-search-cancel-button{cursor:pointer}
+.app-global-search button{flex:none;border:0;border-radius:999px;padding:6px 10px;background:var(--green-soft);color:var(--green);font-size:10px;font-weight:650;cursor:pointer}
+.app-global-search button:hover{background:#dceee2}
+.app-profile-avatar{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;border:1px solid #d7e5da;background:#edf5ee;color:#286d4c;font-size:13px;font-weight:700}
+@media(max-width:1100px){.app-global-search{width:240px;min-width:150px}}
+@media(max-width:760px){.topbar{height:auto;min-height:0;align-items:flex-start;flex-direction:column;gap:13px;padding:20px 0}.topbar-actions{width:100%;justify-content:space-between}.app-global-search{width:auto;min-width:0;flex:1}.topbar-status{white-space:nowrap}.app-profile-avatar{width:32px;height:32px}}
+</style>
