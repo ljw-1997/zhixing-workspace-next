@@ -56,7 +56,7 @@ test('legacy pending-GC intents use the same manual grace and double-scan pipeli
   assert.match(service, /if \(verificationComplete && deleted\.length\)/);
   assert.match(service, /deleted\.map\(\(candidate\) => candidate\.path\)/);
   assert.match(component, /旧版待清理队列只作为清理意图/);
-  assert.match(component, /新版完整扫描确认无引用/);
+  assert.match(component, /旧队列没有可信入队时间/);
   assert.match(component, /已从旧版待清理队列移除/);
 });
 
