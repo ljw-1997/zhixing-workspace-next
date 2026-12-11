@@ -622,7 +622,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       throw new Error('检测到尚未处理的旧版数据更新。请先前往设置导入或检查旧版快照，再继续编辑。');
     }
     const previousWorkspace = workspace.value;
-    const expectedFingerprint = workspaceFingerprint(previousWorkspace);
+    const expectedFingerprint = workspaceFingerprint(workspace.value);
     const { row, result } = await mutateWorkspace((draft) => {
       assertLegacyMirrorMatches(expectedFingerprint);
       return mutator(draft);
