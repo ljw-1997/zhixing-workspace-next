@@ -462,9 +462,10 @@ async function listStorageFolder(
 }
 
 /**
- * Read-only inventory for the current authenticated user's private Storage
+ * Read-only Storage inventory for the current authenticated user's private
  * folder. It unions local, remote, Recovery, Undo, active editor and cross-tab
- * lease references. It never uploads, updates, moves or removes any object.
+ * lease references. It may update a bounded local-only grace ledger, but never
+ * uploads, updates, moves or removes any Storage object.
  */
 export async function inspectCloudMediaRepository(): Promise<CloudMediaInventoryReport> {
   const issues: string[] = [];
