@@ -4,10 +4,13 @@
 
 ## 1. 安装 SQL 函数
 
-1. 打开 Supabase Dashboard，选择正在给知行台使用的 Project。
-2. 打开 **SQL Editor**，新建 Query。
-3. 将 `sql/usage-monitor.sql` 的全部内容粘贴进去并执行。
-4. 函数 `public.get_project_usage()` 只授权给 `service_role` 执行；`PUBLIC`、`anon` 和 `authenticated` 均没有执行权限。函数使用 `SECURITY INVOKER`，因此统计查询以服务端 admin client 的权限执行。
+正式部署优先使用仓库中的 Supabase migration：
+
+- `supabase/migrations/20261211023511_add_project_usage_monitor.sql`
+
+此迁移已应用到当前连接的 `zhixing` 项目。若将工程部署到另一个 Supabase 项目，使用 Supabase CLI 的 migration workflow 应用此文件；也可在 SQL Editor 中运行 `supabase/sql/usage-monitor.sql` 的内容。
+
+函数 `public.get_project_usage()` 只授权给 `service_role` 执行；`PUBLIC`、`anon` 和 `authenticated` 均没有执行权限。函数使用 `SECURITY INVOKER`，并设置空 `search_path`；统计范围仅限当前项目的 PostgreSQL 数据库和 Storage。
 
 ## 2. 部署 Edge Function
 
