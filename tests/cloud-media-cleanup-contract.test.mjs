@@ -37,7 +37,7 @@ test('deletion is owner-scoped, Storage-API-only, and capped to one small batch'
   assert.doesNotMatch(cleanup, /\.delete\(\)/);
 });
 
-test('cleanup verifies the object absence after the Storage delete request', async () => {
+test('cleanup verifies object absence after the Storage delete request', async () => {
   const service = await read('../src/services/cloudMediaRepository.ts');
   const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
   assert.match(cleanup, /const verification = await inspectCloudMediaRepository\(\)/);
@@ -46,7 +46,16 @@ test('cleanup verifies the object absence after the Storage delete request', asy
   assert.match(cleanup, /remainingCandidateObjects/);
 });
 
-test('the UI only starts manual cleanup after an explicit confirmation and never schedules it', async () => {
+test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  assert.match(service, /if \(!report\.scanComplete\)/);
+  assert.match(service, /report\.localFingerprint !== localFingerprint/);
+  assert.match(service, /report\.remoteFingerprint !== remoteFingerprint/);
+  assert.match(service, /report\.remoteRevision !== revision/);
+  assert.match(service, /!localFingerprint \|\| !remoteFingerprint \|\| localFingerprint !== remoteFingerprint/);
+});
+
+test('the UI only starts manual cleanup after explicit confirmation and never schedules it', async () => {
   const component = await read('../src/components/settings/CloudMediaInventory.vue');
   assert.match(component, /window\.confirm/);
   assert.match(component, /@click="cleanupCloudMedia"/);
