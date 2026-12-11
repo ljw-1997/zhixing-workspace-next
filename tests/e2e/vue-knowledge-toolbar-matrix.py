@@ -340,7 +340,7 @@ def main() -> None:
 
             reset_selection(editor)
             dialog.get_by_role("button", name="编号列表").click()
-            dialog.get_by_role("button", name="加粗").click()
+            # The existing bold mark must survive the heading-to-list conversion.
             expect(editor.locator("ol li strong")).to_contain_text("Alpha")
 
             # Save, reload and reopen a composed note to verify HTML and media persistence.
