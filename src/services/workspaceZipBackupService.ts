@@ -1,4 +1,6 @@
 import type { WorkspaceV5 } from '../domain/workspace/types';
+import backupArchive from '../domain/backup/backupArchive.mjs';
+import type { BackupArchiveApi } from '../domain/backup/backupArchive.mjs';
 import {
   collectWorkspaceBackupMediaReferences,
   MAX_BACKUP_MEDIA_BYTES,
@@ -52,12 +54,8 @@ export interface WorkspaceZipRestoreResult {
 type ProgressListener = (progress: BackupProgress) => void;
 type CommitRestoredWorkspace = (state: WorkspaceV5, expectedFingerprint: string | null) => Promise<unknown>;
 
-function getArchive(): LegacyBackupArchiveApi {
-  const archive = window.EmbeddedBackupArchive;
-  if (!archive || typeof archive.createZip !== 'function' || typeof archive.readZip !== 'function') {
-    throw new Error('完整 ZIP 备份组件尚未加载。请刷新页面，或检查 legacy/backup-archive.js 是否存在。');
-  }
-  return archive;
+function getArchive(): BackupArchiveApi {
+  return backupArchive;
 }
 
 function report(listener: ProgressListener | undefined, progress: BackupProgress): void {
