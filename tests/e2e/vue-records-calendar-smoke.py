@@ -2,7 +2,7 @@
 """Calendar, date selection, domain filtering and persistence acceptance for Vue records."""
 import re
 import time
-from datetime import date, timedelta
+from datetime import date
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -73,7 +73,7 @@ def main() -> None:
               return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
             }""")
             today = date.fromisoformat(today_text)
-            yesterday = today - timedelta(days=1)
+            other_current_month_day = today.replace(day=2 if today.day != 2 else 3)
             previous_month_first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
 
             suffix = today.strftime("%Y%m%d")
@@ -86,7 +86,7 @@ def main() -> None:
             create_record(page, previous_title, previous_month_first.isoformat(), "工作", 45)
             create_record(page, work_title, today.isoformat(), "工作", 60)
             create_record(page, study_title, today.isoformat(), "学习", 30)
-            create_record(page, life_title, yesterday.isoformat(), "生活", 15)
+            create_record(page, life_title, other_current_month_day.isoformat(), "生活", 15)
 
             date_input = page.get_by_label("选择日期")
             date_input.fill(today.isoformat())
@@ -111,10 +111,10 @@ def main() -> None:
             domain_filter.select_option(label="生活")
             expect(stats.nth(0).locator("strong")).to_have_text("1")
             expect(page.locator(".records-day-item")).to_have_count(0)
-            yesterday_cell = page.get_by_role(
-                "button", name=f"{yesterday.isoformat()}，1 条记录"
+            other_date_cell = page.get_by_role(
+                "button", name=f"{other_current_month_day.isoformat()}，1 条记录"
             )
-            yesterday_cell.click()
+            other_date_cell.click()
             expect(page.locator(".records-day-item").filter(has_text=life_title)).to_be_visible()
             expect(page.locator(".records-day-item")).to_have_count(1)
 
@@ -144,7 +144,7 @@ def main() -> None:
             expect(page.locator(".records-day-item")).to_have_count(2)
             expect(page.locator(".records-stats .records-stat").nth(0).locator("strong")).to_have_text("4")
 
-            page.get_by_label("选择日期").fill(yesterday.isoformat())
+            page.get_by_label("选择日期").fill(other_current_month_day.isoformat())
             expect(page.locator(".records-day-item").filter(has_text=life_title)).to_be_visible()
             page.get_by_label("选择日期").fill(previous_month_first.isoformat())
             expect(page.locator(".records-day-item").filter(has_text=previous_title)).to_be_visible()
