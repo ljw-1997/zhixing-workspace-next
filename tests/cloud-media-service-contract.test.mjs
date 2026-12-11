@@ -44,13 +44,18 @@ test('recovery snapshots and remote workspace are protected from premature media
   assert.match(mediaRepository, /本地恢复快照/);
 });
 
-test('read-only cloud inventory does not expose object mutation APIs', () => {
-  assert.doesNotMatch(service, /\.remove\s*\(/);
-  assert.doesNotMatch(service, /\.upload\s*\(/);
-  assert.doesNotMatch(service, /\.update\s*\(/);
-  assert.match(component, /不会上传、移动、删除或同步任何对象/);
-  assert.doesNotMatch(component, /<(?:button|a)\\b[^>]*>[^<]*(?:删除|清理)/i);
-  assert.doesNotMatch(component, /@click=\"[^\"]*(?:remove|delete|cleanup|clear)/i);
+test('cloud inventory itself remains read-only; deletion is isolated to the explicit cleanup service', () => {
+  const inventoryStart = service.indexOf('export async function inspectCloudMediaRepository()');
+  const cleanupStart = service.indexOf('export async function cleanupCloudMediaCandidates(');
+  assert.ok(inventoryStart >= 0 && cleanupStart > inventoryStart);
+  const inventoryService = service.slice(inventoryStart, cleanupStart);
+  assert.doesNotMatch(inventoryService, /\\.remove\\s*\\(/);
+  assert.doesNotMatch(inventoryService, /\\.upload\\s*\\(/);
+  assert.doesNotMatch(inventoryService, /\\.update\\s*\\(/);
+  assert.match(service, /client\\.storage\\.from\\(BUCKET\\)\\.remove\\(paths\\)/);
+  assert.match(component, /window\\.confirm/);
+  assert.doesNotMatch(component, /onMounted\\([^)]*cleanupCloudMedia/);
+  assert.doesNotMatch(component, /setInterval\\([^)]*cleanupCloudMedia/);
 });
 
 test('incomplete scans explicitly suppress unused-object classification', () => {
