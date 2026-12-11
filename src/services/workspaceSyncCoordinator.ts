@@ -52,10 +52,10 @@ export interface WorkspaceSyncCoordinatorState {
 interface WorkspaceStoreAdapter {
   workspace: WorkspaceV5;
   initialized: boolean;
-  legacyUpdateAvailable: boolean;
-  recoveryRequired: boolean;
+  legacyUpdateAvailable?: boolean;
+  recoveryRequired?: boolean;
   markExternalWorkspaceUpdate(reason?: string): void;
-  applyMediaReferenceRewrite(candidate: WorkspaceV5, expectedFingerprint: string): Promise<WorkspaceV5>;
+  applyMediaReferenceRewrite?(candidate: WorkspaceV5, expectedFingerprint: string): Promise<WorkspaceV5>;
 }
 
 const state = ref<WorkspaceSyncCoordinatorState>({
@@ -190,7 +190,7 @@ function canStartAutomaticPush(): boolean {
   });
 }
 
-function scheduleAutomaticPush(delayMs = WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration = generation) {
+function scheduleAutomaticPush(delayMs: number = WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration = generation) {
   if (!started || expectedGeneration !== generation || !state.value.autoSyncEnabled) return;
   if (autoPushInFlight) {
     autoPushRequested = true;
@@ -304,6 +304,9 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
     let mediaRewriteWarning = '';
     if (prepared.changed) {
       try {
+        if (typeof store.applyMediaReferenceRewrite !== 'function') {
+          throw new Error('当前工作区适配器不支持安全的媒体引用替换；云端已提交，本地原始附件保持不变。');
+        }
         await store.applyMediaReferenceRewrite(prepared.state, prepared.originalFingerprint);
       } catch (cause) {
         // A newer local edit may have landed while CAS was in flight. Keep its
