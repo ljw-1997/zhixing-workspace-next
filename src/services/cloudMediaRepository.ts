@@ -505,7 +505,7 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     addIssue(issues, `读取私有 Storage 对象列表失败：${(cause as Error)?.message || '未知错误'}`);
   }
 
-  let scanComplete = issues.length === 0;
+  const scanComplete = issues.length === 0;
   const listedObjectPaths = new Set(objects.map((object) => object.path));
   const summary = summarizeCloudMediaInventory({ objects, referenceCounts, scanComplete });
   let entries: CloudMediaInventoryEntry[] = summary.entries.map((entry) => ({
