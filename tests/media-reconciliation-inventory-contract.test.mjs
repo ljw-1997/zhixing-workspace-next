@@ -34,9 +34,15 @@ test('inventory UI distinguishes legacy GC queue from Vue reconciliation queue',
   assert.match(component, /pendingReconciliationMissingObjects/);
 });
 
-test('queue visibility is strictly read-only and never clears candidate records or objects', () => {
-  assert.doesNotMatch(inventory, /\.remove\s*\(|\.upload\s*\(|\.move\s*\(/);
-  assert.doesNotMatch(component, /<(?:button|a)\\b[^>]*>[^<]*(?:删除|清理)/i);
-  assert.doesNotMatch(component, /@click=\"[^\"]*(?:remove|delete|cleanup|clear)/i);
-  assert.match(component, /不会清除队列或删除对象/);
+test('inventory remains read-only and pending reconciliation entries cannot be cleaned', () => {
+  const inventoryStart = inventory.indexOf('export async function inspectCloudMediaRepository()');
+  const cleanupStart = inventory.indexOf('function assertCleanupCoordinator(');
+  assert.ok(inventoryStart >= 0 && cleanupStart > inventoryStart);
+  const scan = inventory.slice(inventoryStart, cleanupStart);
+  assert.doesNotMatch(scan, /\.remove\s*\(|\.upload\s*\(|\.move\s*\(/);
+  assert.match(inventory, /cleanupCloudMediaCandidates/);
+  assert.match(inventory, /pendingReconciliationPaths\.has\(entry\.path\)/);
+  assert.match(component, /entry\.pendingReconciliation/);
+  assert.match(component, /新版待核验记录 · 暂不清理/);
+  assert.doesNotMatch(component, /@click=\"[^\"]*(?:clearQueue|removeQueue)/i);
 });

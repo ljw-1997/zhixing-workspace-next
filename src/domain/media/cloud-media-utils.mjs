@@ -100,3 +100,58 @@ export function summarizeCloudMediaInventory({ objects = [], referenceCounts = n
     reviewAsUnusedBytes: reviewEntries.reduce((total, entry) => total + entry.size, 0),
   };
 }
+
+
+export const CLOUD_MEDIA_CLEANUP_GRACE_MS = 24 * 60 * 60 * 1000;
+export const MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE = 100;
+
+/**
+ * A file is only eligible for manual orphan cleanup when every safety signal
+ * is affirmative and both Storage timestamps prove it has been stable for the
+ * full grace period. Missing or malformed timestamps always fail closed.
+ */
+export function isEligibleCloudMediaCleanupCandidate(
+  entry,
+  now = Date.now(),
+  graceMs = CLOUD_MEDIA_CLEANUP_GRACE_MS,
+) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.reviewAsUnused !== true || entry.referenced !== false || Number(entry.referenceCount) !== 0) return false;
+  if (entry.pendingCleanup !== false || entry.pendingReconciliation !== false) return false;
+  if (!Number.isSafeInteger(Number(entry.size)) || Number(entry.size) < 0) return false;
+
+  const createdAt = Date.parse(String(entry.createdAt || ''));
+  const updatedAt = Date.parse(String(entry.updatedAt || ''));
+  const currentTime = Number(now);
+  const grace = Number(graceMs);
+  if (!Number.isFinite(createdAt) || !Number.isFinite(updatedAt)
+    || !Number.isFinite(currentTime) || !Number.isFinite(grace) || grace < 0) {
+    return false;
+  }
+
+  const lastChangedAt = Math.max(createdAt, updatedAt);
+  return lastChangedAt <= currentTime - grace;
+}
+
+/** Returns no more than one explicitly confirmed deletion batch. */
+export function selectCloudMediaCleanupBatch(entries, now = Date.now()) {
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter((entry) => isEligibleCloudMediaCleanupCandidate(entry, now))
+    .slice(0, MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE)
+    .map((entry) => ({
+      path: entry.path,
+      size: entry.size,
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+    }));
+}
+
+/** Storage identity must remain unchanged between the first and second scan. */
+export function isSameCloudMediaCleanupCandidate(left, right) {
+  return Boolean(left && right
+    && left.path === right.path
+    && Number(left.size) === Number(right.size)
+    && left.createdAt === right.createdAt
+    && left.updatedAt === right.updatedAt);
+}

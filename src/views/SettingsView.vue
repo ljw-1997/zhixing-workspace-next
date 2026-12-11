@@ -17,7 +17,7 @@ import {
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
 import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services/workspaceZipBackupService';
-import { prepareWorkspaceMediaForCloud } from '../services/workspaceMediaSyncService';
+import { prepareWorkspaceMediaForCloud, acknowledgePreparedWorkspaceMedia } from '../services/workspaceMediaSyncService';
 import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
@@ -354,6 +354,13 @@ async function pullRemote() {
         markRemoteWorkspaceConflict(confirmedMeta?.revision ?? null, confirmedMeta?.updated_at || '');
         throw new Error('云端附件迁移确认后又出现了更新的 revision。为避免应用过期数据，本次恢复已取消，请重新读取云端版本。');
       }
+      // The remote row now acknowledges these exact references. Only now may
+      // their pre-upload reconciliation markers be removed.
+      try { await acknowledgePreparedWorkspaceMedia(prepared); }
+      catch (cause) {
+        notice.value = '云端附件迁移已确认，但待核验队列未能清理；附件已安全保留，将在后续维护中复核。原因：'
+          + ((cause as Error).message || '未知错误');
+      }
     }
 
     if (syncState.value.remoteRevision !== null && syncState.value.remoteRevision > restoreRevision) {
@@ -403,6 +410,12 @@ async function pushLocal() {
       markRemoteWorkspaceConflict(result.current?.revision ?? null, result.current?.updated_at || '');
       notice.value = '检测到云端 revision 冲突，未覆盖云端数据。已上传的附件仍保留在云端核验队列；请重新读取云端版本并人工比较后再决定。';
     } else {
+      let reconciliationWarning = '';
+      try { await acknowledgePreparedWorkspaceMedia(prepared); }
+      catch (cause) {
+        reconciliationWarning = ' 云端已确认，但本地待核验队列未能清理；请重新盘点后处理。'
+          + ((cause as Error).message || '');
+      }
       let localReferencesRewritten = !prepared.changed;
       let localRewriteError = '';
       if (prepared.changed) {
@@ -420,8 +433,8 @@ async function pushLocal() {
         ? `附件 ${prepared.mediaStats.uploadedObjects} 个新上传、${prepared.mediaStats.reusedObjects} 个按二进制校验复用。`
         : '';
       notice.value = localReferencesRewritten
-        ? `本地工作区已推送成功，云端 revision 更新为 ${result.revision}。 ${mediaSummary}${prepared.changed ? '本地媒体引用已切换为云端地址；原始 IndexedDB 附件保留用于离线和恢复。' : ''}`
-        : `云端已确认 revision ${result.revision}，但本地媒体引用尚未替换；本地数据与附件原件均已保留。请重新读取云端版本后再同步。${localRewriteError ? '原因：' + localRewriteError : ''}`;
+        ? `本地工作区已推送成功，云端 revision 更新为 ${result.revision}。 ${mediaSummary}${prepared.changed ? '本地媒体引用已切换为云端地址；原始 IndexedDB 附件保留用于离线和恢复。' : ''}${reconciliationWarning}`
+        : `云端已确认 revision ${result.revision}，但本地媒体引用尚未替换；本地数据与附件原件均已保留。请重新读取云端版本后再同步。${localRewriteError ? '原因：' + localRewriteError : ''}${reconciliationWarning}`;
     }
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
@@ -675,6 +688,6 @@ onMounted(async () => {
 
     <div v-if="notice" class="notice-panel" role="status">{{ notice }}</div>
     <div v-if="error" class="error-panel" role="alert">{{ error }}</div>
-    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点、完整 ZIP 备份/恢复及 Sync Coordinator。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
+    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点、完整 ZIP 备份/恢复、同步协调器，以及带 24 小时保护期和双重扫描的人工分批媒体清理。历史媒体自动垃圾回收队列/离线重试和自动媒体同步仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
   </div>
 </template>

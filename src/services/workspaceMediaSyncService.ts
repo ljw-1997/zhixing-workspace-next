@@ -12,7 +12,7 @@ import {
   parseWorkspaceMediaDataUrl,
   runBoundedConcurrent,
 } from '../domain/media/workspace-media-sync-utils.mjs';
-import { enqueueMediaReconciliationReferences } from '../domain/media/media-reconciliation-queue.mjs';
+import { enqueueMediaReconciliationReferences, removeMediaReconciliationReferences } from '../domain/media/media-reconciliation-queue.mjs';
 import { getLocalMediaStore, type LocalMediaRecord } from '../infrastructure/media/legacyMediaStore';
 import { getSignedInUser } from './supabaseWorkspaceService';
 import { uploadPrivateMediaObject } from '../infrastructure/supabase/mediaStorage';
@@ -273,4 +273,35 @@ export async function prepareWorkspaceMediaForCloud(
     referenceMap,
     mediaStats: stats,
   };
+}
+
+
+/**
+ * Remove only the reconciliation markers belonging to this prepared snapshot,
+ * and only after the caller has received a successful remote revision-CAS
+ * acknowledgement. A failed/ambiguous push must leave the queue untouched.
+ */
+export async function acknowledgePreparedWorkspaceMedia(
+  prepared: PreparedWorkspaceMedia,
+): Promise<number> {
+  if (!prepared || !Array.isArray(prepared.uploadedReferences)) {
+    throw new Error('媒体提交确认对象无效。');
+  }
+  const references = [...new Set(prepared.uploadedReferences)];
+  if (!references.length) return 0;
+
+  const user = await getSignedInUser();
+  if (!user) throw new Error('媒体上传已完成，但当前账号已退出；待核验队列将保留。');
+  const ownerId = user.id.toLowerCase();
+  for (const reference of references) {
+    const parsed = parsePrivateMediaReference(reference);
+    if (!parsed || parsed.ownerId !== ownerId) {
+      throw new Error('媒体提交确认包含其他账号或格式无效的对象引用；待核验队列未清除。');
+    }
+  }
+
+  let storage: Storage;
+  try { storage = window.localStorage; }
+  catch { throw new Error('浏览器无法访问持久媒体核验队列；云端提交已成功，但待核验记录仍需人工处理。'); }
+  return removeMediaReconciliationReferences(storage, ownerId, references);
 }

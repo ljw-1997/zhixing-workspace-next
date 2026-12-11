@@ -7,17 +7,21 @@ import {
   MAX_CLOUD_MEDIA_FOLDER_DEPTH,
   MAX_CLOUD_MEDIA_SCAN_OBJECTS,
   MAX_CLOUD_MEDIA_SCAN_ENTRIES,
+  isEligibleCloudMediaCleanupCandidate,
+  isSameCloudMediaCleanupCandidate,
+  MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE,
   buildOwnedStoragePath,
   collectRichMediaReferenceCandidates,
   normalizeOwnedStoragePath,
   summarizeCloudMediaInventory,
 } from '../domain/media/cloud-media-utils.mjs';
-import { LEGACY_STORAGE_KEY } from '../domain/workspace/workspace-normalizer.mjs';
+import { LEGACY_STORAGE_KEY, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { readMediaReconciliationQueue } from '../domain/media/media-reconciliation-queue.mjs';
 import { parsePrivateMediaReference } from '../domain/media/private-media-utils.mjs';
 import { getWorkspaceRow, listRecoverySnapshots } from '../infrastructure/db/workspaceRepository';
 import { getSupabaseClient } from '../infrastructure/supabase/client';
 import { fetchRemoteWorkspace } from './supabaseWorkspaceService';
+import { hasActiveWorkspaceDraft, workspaceSyncState } from './workspaceSyncCoordinator';
 
 const BUCKET = 'knowledge-media';
 const LOCAL_LEASE_PREFIX = 'embedded-lab-media-lease-v1:';
@@ -49,6 +53,8 @@ export interface CloudMediaInventoryReport {
   localUpdatedAt: string;
   remoteRevision: number | null;
   remoteUpdatedAt: string;
+  localFingerprint: string;
+  remoteFingerprint: string;
   totalObjects: number;
   totalBytes: number;
   referencedObjects: number;
@@ -60,6 +66,30 @@ export interface CloudMediaInventoryReport {
   pendingReconciliationPresentObjects: number | null;
   pendingReconciliationMissingObjects: number | null;
   entries: CloudMediaInventoryEntry[];
+}
+
+export interface CloudMediaCleanupCandidate {
+  path: string;
+  size: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CloudMediaCleanupRequest {
+  ownerId: string;
+  remoteRevision: number;
+  localFingerprint: string;
+  remoteFingerprint: string;
+  candidates: CloudMediaCleanupCandidate[];
+}
+
+export interface CloudMediaCleanupResult {
+  requestedObjects: number;
+  deletedObjectsVerified: number;
+  deletedBytesVerified: number;
+  verificationComplete: boolean;
+  remainingCandidateObjects: number | null;
+  report: CloudMediaInventoryReport;
 }
 
 interface ListedStorageObject {
@@ -364,6 +394,8 @@ async function collectReferenceContext(ownerId: string, issues: string[]) {
     pendingReconciliationPaths,
     reconciliationQueueReadable,
     localUpdatedAt: localRow?.updatedAt || '',
+    localFingerprint: localRow?.fingerprint || '',
+    remoteFingerprint: remote ? workspaceFingerprint(remote.state) : '',
     remote,
   };
 }
@@ -444,6 +476,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
   let localUpdatedAt = '';
   let remoteRevision: number | null = null;
   let remoteUpdatedAt = '';
+  let localFingerprint = '';
+  let remoteFingerprint = '';
   let objects: ListedStorageObject[] = [];
 
   try {
@@ -455,6 +489,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     localUpdatedAt = context.localUpdatedAt;
     remoteRevision = context.remote?.revision ?? null;
     remoteUpdatedAt = context.remote?.updated_at || '';
+    localFingerprint = context.localFingerprint;
+    remoteFingerprint = context.remoteFingerprint;
   } catch (cause) {
     addIssue(issues, `读取本地/云端工作区引用时失败：${(cause as Error)?.message || '未知错误'}`);
   }
@@ -485,6 +521,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     localUpdatedAt,
     remoteRevision,
     remoteUpdatedAt,
+    localFingerprint,
+    remoteFingerprint,
     totalObjects: summary.totalObjects,
     totalBytes: summary.totalBytes,
     referencedObjects: summary.referencedObjects,
@@ -502,3 +540,151 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     entries,
   };
 }
+
+
+function assertCleanupCoordinator(ownerId: string, revision: number): void {
+  const sync = workspaceSyncState.value;
+  if (sync.connection !== 'connected' || sync.userId.toLowerCase() !== ownerId.toLowerCase()) {
+    throw new Error('只有当前账号已连接 Realtime/同步协调器时，才能执行媒体清理。');
+  }
+  if (sync.remoteRevision !== revision || sync.localDirty || sync.remoteChanged || sync.externalChange || sync.passwordRecovery) {
+    throw new Error('检测到本地或云端工作区尚未确认、版本冲突或外部更新。请先完成同步核对，再重新扫描媒体。');
+  }
+  if (hasActiveWorkspaceDraft()) {
+    throw new Error('当前存在未保存的编辑草稿。请先保存或关闭编辑窗口，再执行媒体清理。');
+  }
+}
+
+function assertCompleteSyncedCleanupReport(
+  report: CloudMediaInventoryReport,
+  ownerId: string,
+  revision: number,
+  localFingerprint: string,
+  remoteFingerprint: string,
+): void {
+  if (!report.scanComplete) {
+    throw new Error('媒体引用扫描不完整；为避免误删，本次清理已停止。请先解决盘点问题并重新扫描。');
+  }
+  if (report.ownerId.toLowerCase() !== ownerId.toLowerCase()) {
+    throw new Error('当前登录账号已变化；拒绝清理其他账号的媒体。');
+  }
+  if (report.remoteRevision !== revision
+    || report.localFingerprint !== localFingerprint
+    || report.remoteFingerprint !== remoteFingerprint) {
+    throw new Error('本地/云端工作区版本已变化。媒体清理已取消，请重新扫描并核对。');
+  }
+  if (!localFingerprint || !remoteFingerprint || localFingerprint !== remoteFingerprint) {
+    throw new Error('本地与云端工作区内容并不一致。请先完成同步或冲突处理，再清理未引用媒体。');
+  }
+}
+
+function sameCleanupCandidateSnapshot(
+  expected: CloudMediaCleanupCandidate,
+  actual: CloudMediaInventoryEntry | undefined,
+  now: number,
+): actual is CloudMediaInventoryEntry {
+  return Boolean(actual
+    && isEligibleCloudMediaCleanupCandidate(actual, now)
+    && isSameCloudMediaCleanupCandidate(expected, actual));
+}
+
+/**
+ * Manually reclaim a single, explicitly confirmed batch of old orphan objects.
+ *
+ * Safety protocol:
+ * 1. Verify the caller is the same connected Auth user and the workspace is clean.
+ * 2. Perform two complete reference scans; require identical owner, revision,
+ *    local/remote fingerprints and candidate object metadata.
+ * 3. Re-read Auth, local IndexedDB and the remote row immediately before delete.
+ * 4. Delete at most 100 paths through the Storage API (RLS still enforces owner).
+ * 5. Perform a final inventory and report only objects proven absent.
+ *
+ * There is no automatic cleanup and no SQL access to storage.objects.
+ */
+export async function cleanupCloudMediaCandidates(
+  request: CloudMediaCleanupRequest,
+): Promise<CloudMediaCleanupResult> {
+  const ownerId = String(request?.ownerId || '').toLowerCase();
+  const revision = Number(request?.remoteRevision);
+  const candidates = Array.isArray(request?.candidates) ? request.candidates : [];
+  if (!ownerId || !Number.isSafeInteger(revision) || revision < 1) {
+    throw new Error('媒体清理请求的账号或云端 revision 无效。');
+  }
+  if (!candidates.length || candidates.length > MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE) {
+    throw new Error(`每次必须明确选择 1 至 ${MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE} 个媒体对象。`);
+  }
+  if (new Set(candidates.map((candidate) => candidate?.path)).size !== candidates.length) {
+    throw new Error('媒体清理列表中存在重复路径，已停止处理。');
+  }
+
+  assertCleanupCoordinator(ownerId, revision);
+  const first = await inspectCloudMediaRepository();
+  assertCompleteSyncedCleanupReport(
+    first, ownerId, revision, request.localFingerprint, request.remoteFingerprint,
+  );
+  assertCleanupCoordinator(ownerId, revision);
+
+  const firstEntries = new Map(first.entries.map((entry) => [entry.path, entry] as const));
+  for (const candidate of candidates) {
+    const normalized = normalizeOwnedStoragePath(ownerId, candidate?.path);
+    if (!normalized || normalized !== candidate.path
+      || !sameCleanupCandidateSnapshot(candidate, firstEntries.get(normalized), Date.now())) {
+      throw new Error('初次扫描后，所选附件不再满足 24 小时未引用清理条件。请重新扫描。');
+    }
+  }
+
+  const second = await inspectCloudMediaRepository();
+  assertCompleteSyncedCleanupReport(
+    second, ownerId, revision, request.localFingerprint, request.remoteFingerprint,
+  );
+  assertCleanupCoordinator(ownerId, revision);
+  const secondEntries = new Map(second.entries.map((entry) => [entry.path, entry] as const));
+  for (const candidate of candidates) {
+    if (!sameCleanupCandidateSnapshot(candidate, secondEntries.get(candidate.path), Date.now())) {
+      throw new Error('二次扫描发现所选附件已被引用、进入待核验队列或元数据发生变化。没有删除任何对象，请重新扫描。');
+    }
+  }
+
+  const client = await getSupabaseClient();
+  if (!client || !client.storage || typeof client.storage.from !== 'function') {
+    throw new Error('Supabase Storage API 当前不可用。');
+  }
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user || authData.user.id.toLowerCase() !== ownerId) {
+    throw new Error('登录账号在清理过程中发生变化，已停止。');
+  }
+  const [localRow, remote] = await Promise.all([getWorkspaceRow(), fetchRemoteWorkspace()]);
+  if (!localRow || localRow.fingerprint !== request.localFingerprint
+    || !remote || remote.user_id.toLowerCase() !== ownerId
+    || remote.revision !== revision || workspaceFingerprint(remote.state) !== request.remoteFingerprint) {
+    throw new Error('删除前最后一次版本校验失败。没有删除任何对象，请重新读取云端和本地工作区。');
+  }
+  assertCleanupCoordinator(ownerId, revision);
+
+  const paths = candidates.map((candidate) => candidate.path);
+  const { error } = await client.storage.from(BUCKET).remove(paths);
+  if (error) throw new Error('Supabase Storage 删除请求失败：' + error.message);
+
+  // Storage API acknowledgement alone is not treated as proof of deletion.
+  const verification = await inspectCloudMediaRepository();
+  const verificationComplete = verification.scanComplete
+    && verification.ownerId.toLowerCase() === ownerId
+    && verification.remoteRevision === revision
+    && verification.localFingerprint === request.localFingerprint
+    && verification.remoteFingerprint === request.remoteFingerprint;
+  const stillPresent = new Set(verification.entries.map((entry) => entry.path));
+  const deleted = verificationComplete ? candidates.filter((candidate) => !stillPresent.has(candidate.path)) : [];
+  const deletedBytesVerified = deleted.reduce((sum, candidate) => sum + candidate.size, 0);
+  return {
+    requestedObjects: candidates.length,
+    deletedObjectsVerified: deleted.length,
+    deletedBytesVerified,
+    verificationComplete,
+    remainingCandidateObjects: verificationComplete
+      ? verification.entries.filter((entry) => isEligibleCloudMediaCleanupCandidate(entry)).length
+      : null,
+    report: verification,
+  };
+}
+

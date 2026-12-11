@@ -1,0 +1,43 @@
+# Phase 11.3 — Safe manual cloud-media cleanup
+
+## Scope
+
+The Vue Settings page supports a manually confirmed, bounded cleanup of old orphan objects in the private `knowledge-media` bucket.
+
+This is intentionally **not** a background garbage collector. The old V21.2.10 automatic pending-GC queue and automatic media synchronization remain available through the compatibility app until their retry and multi-device semantics have been ported and separately verified.
+
+## Eligibility
+
+An object is a cleanup candidate only when all of the following are true:
+
+- The Storage listing and every reference source were scanned completely.
+- No current local or remote workspace, recovery snapshot, undo queue, active editor, cross-tab lease, legacy pending-GC queue, or media-reconciliation queue references it.
+- The object has valid `created_at` and `updated_at` timestamps, and both show that it has been unchanged for at least 24 hours.
+- The local and remote workspace fingerprints are identical and the current authenticated user matches the owner UUID in the Storage path.
+- The sync coordinator is connected, the observed remote revision is still current, no local changes are waiting to be pushed, no remote conflict/external change exists, and no editor draft is open.
+
+Missing timestamps, malformed paths, incomplete scans, unknown queue state, or invalid metadata fail closed.
+
+## Deletion protocol
+
+When the user clicks the manual cleanup action and confirms:
+
+1. The service authenticates the current user and checks the live sync coordinator state.
+2. It performs a complete reference + Storage scan and compares the exact selected candidate metadata to the user's reviewed inventory.
+3. It performs a second complete scan. Owner, revision, local/remote fingerprints, object size, creation time and update time must still match.
+4. It re-reads the Auth identity, IndexedDB workspace row and remote workspace row immediately before deletion.
+5. It calls `storage.from('knowledge-media').remove(paths)` for at most 100 paths. The database is not used to delete Storage objects; existing Storage RLS remains the enforcement boundary for the user's UUID folder.
+6. It performs a final inventory and reports only objects verified absent from Storage.
+
+Any error before step 5 stops without a delete request. A network error after step 5 may leave the outcome ambiguous; the UI asks the user to rescan and does not encourage blind retries.
+
+## Important concurrency boundary
+
+Supabase Storage removal and the PostgreSQL workspace row are separate operations; they are not one atomic transaction. The double scan, revision checks, 24-hour grace and small user-confirmed batches reduce risk, but a different device could theoretically add a reference in the tiny interval after the final revision read and before the Storage delete request. For that reason, this maintenance action remains manual, conservative and limited to old objects. Do not run bulk cleanup scripts against this bucket.
+
+## Production verification
+
+- The connected project's `storage.objects` RLS policies were inspected on 2026-12-11. The existing `knowledge_media_delete_own` policy restricts deletes to the authenticated user's own `knowledge-media` UUID folder.
+- The change does not modify bucket visibility, RLS, SQL schema, Auth configuration, or existing objects.
+- Unit/contract tests cover age eligibility, invalid timestamps, pending queues, batch limits, owner scoping, double scans and post-delete verification.
+- A real browser test with a disposable test user and disposable Storage objects is still required before enabling cleanup in normal use.
