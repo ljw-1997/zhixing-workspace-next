@@ -135,7 +135,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 6. 最近完成批次：Recovery mode 浏览器验收与整体进度归档
 
-<badge>已完成</badge>
+**状态：已完成**
 
 - PR：[ #33 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/33)，已于 2026-12-11 合并。
 - PR 功能分支 head：`6b5481412f496c17b6cb234d9ba4b7641cad2abf`。
