@@ -53,9 +53,14 @@ test('full ZIP backup downloads cloud objects through the shared transport and s
   assert.match(zip, /discardKnowledgeMediaReferences\(createdReferences, expectedStamps\)/);
 });
 
-test('Phase 8 cloud inventory remains read-only during the Phase 10 transport extraction', () => {
+test('cloud inventory listing stays read-only; a separate manual service owns orphan deletion', () => {
   assert.match(cloudInventory, /\.list\(folderPath/);
-  assert.doesNotMatch(cloudInventory, /\.upload\s*\(/);
-  assert.doesNotMatch(cloudInventory, /\.remove\s*\(/);
-  assert.doesNotMatch(cloudInventory, /\.move\s*\(/);
+  const inventoryStart = cloudInventory.indexOf('export async function inspectCloudMediaRepository()');
+  const cleanupStart = cloudInventory.indexOf('function assertCleanupCoordinator(');
+  assert.ok(inventoryStart >= 0 && cleanupStart > inventoryStart);
+  const inventoryOnly = cloudInventory.slice(inventoryStart, cleanupStart);
+  assert.doesNotMatch(inventoryOnly, /\.upload\s*\(/);
+  assert.doesNotMatch(inventoryOnly, /\.remove\s*\(/);
+  assert.doesNotMatch(inventoryOnly, /\.move\s*\(/);
+  assert.match(cloudInventory, /cleanupCloudMediaCandidates/);
 });
