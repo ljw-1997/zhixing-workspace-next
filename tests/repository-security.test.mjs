@@ -1,15 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { isPublicSupabaseKey } from '../src/infrastructure/supabase/public-key.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 
-test('Supabase public config rejects privileged secret keys', async () => {
+function makeJwt(payload) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.test-signature`;
+}
+
+test('Supabase public config accepts publishable and anon keys but rejects privileged JWTs', async () => {
   const source = await read('../src/infrastructure/supabase/config.ts');
-  assert.match(source, /service_role\|sb_secret_/i);
-  assert.match(source, /只能填写 sb_publishable_/);
+  assert.match(source, /isPublicSupabaseKey/);
   assert.match(source, /embedded-learning-hub-supabase-config-v1/);
   assert.match(source, /localStorage\.setItem\(LEGACY_CONFIG_KEY/);
+
+  assert.equal(isPublicSupabaseKey('sb_publishable_example-key'), true);
+  assert.equal(isPublicSupabaseKey(makeJwt({ role: 'anon' })), true);
+  assert.equal(isPublicSupabaseKey(makeJwt({ role: 'service_role' })), false);
+  assert.equal(isPublicSupabaseKey(makeJwt({ role: 'authenticated' })), false);
+  assert.equal(isPublicSupabaseKey(makeJwt({ sub: 'no-role-claim' })), false);
+  assert.equal(isPublicSupabaseKey('sb_secret_do-not-accept'), false);
+  assert.equal(isPublicSupabaseKey('eyJ.invalid.signature'), false);
+  assert.equal(isPublicSupabaseKey(''), false);
 });
 
 test('cloud writes use revision compare-and-swap and never blind overwrite', async () => {
@@ -18,7 +32,7 @@ test('cloud writes use revision compare-and-swap and never blind overwrite', asy
   assert.match(source, /status: 'conflict'/);
   assert.match(source, /expectedRevision === 0/);
   assert.match(source, /unresolvedMedia/);
-  assert.match(source, /data:\|blob:/);
+  assert.match(source, /data:|blob:/);
   assert.match(source, /不会上传媒体二进制/);
 });
 
