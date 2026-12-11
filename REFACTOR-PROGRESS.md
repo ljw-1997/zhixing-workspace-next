@@ -1,67 +1,175 @@
-# 知行台新架构重构进度
+# 知行台新架构重构总进度与工程交接
 
-> 本文件是后续工程批次的持续交接记录。每次收到“继续”并开展一个新批次时，先读取本文件，再在本轮改动中更新它；不以聊天记录代替工程内进度记录。
+> 本文件是整个渐进式重构项目的总进度台账（single source of truth），不只是最近几次 PR 的记录。每次收到“继续”时，先读取本文件和功能验收矩阵，再从已完成基线推进一个有限批次；本轮的代码、测试、文档和最终合并状态都必须在这里留下记录。
 
-最后更新：2026-12-11（Asia/Singapore）
+更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-PR #31 功能合并后主线基线：`8788ec1ddca8dbaccc9ff6cf3e7dc841e875b55a`（本轮最后一次已核实）
+当前主线基线（本轮开始）：`main @ 0629ec368dead2f17f74ea978914a68ad5897c8d`
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
+主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
+功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
 
-## 本轮开始前的已完成批次
+---
 
-| PR | 范围 | 合并提交 | CI / 发布 |
+## 1. 项目最初目标与不可破坏的要求
+
+以下按最初重构目标、仓库 README/架构/阶段文档和后续明确执行要求归纳；这些是项目验收标准，不表示所有真实环境验收已经完成。
+
+1. **逐步替换 V21.2.10，而不是一次性重写或直接删除旧工程。** 将主要工作台迁移到 Vue 3 + TypeScript + Vite，保持旧版仍可使用；只有所有业务域、数据、附件、备份恢复和同步行为均有证据后，才考虑退出旧运行时。
+2. **功能不缩水、数据不丢失。** 日常记录、记账、资源收藏、知识库、全局搜索、个人偏好、认证、云同步、附件生命周期、导入导出和恢复都要保留原有能力与关键边界。旧 Workspace Schema V5、记账整数分、富文本 HTML、稳定媒体引用及 ZIP32 manifest 契约均须兼容。
+3. **本地优先、离线可用。** 新 Vue 版以 Dexie / IndexedDB 为本地事实来源；旧 localStorage key `embedded-lab-workspace-v1` 只是兼容镜像/旧版更新检测，不应成为第二个并行工作区。
+4. **云端不能静默覆盖。** Supabase 工作区以用户为边界；推送/拉取使用 revision compare-and-swap（CAS）和本地 fingerprint，冲突必须保留数据并交由用户决定，不做未经确认的覆盖或自动合并。
+5. **附件与账号边界不可破坏。** `knowledge-media` 保持 private；云端路径必须归属于当前 Auth user UUID，客户端只使用 Publishable/anon key，绝不把 service_role/secret key 放入浏览器或仓库。
+6. **恢复先于破坏性操作。** 任何完整工作区替换先留 Recovery snapshot；损坏数据不得被空白工作区自动覆盖；原始快照、JSON 和完整 ZIP 恢复必须 fail closed；空白重置需要明确确认并与本地基线核对。
+7. **旧兼容桥不能提前拆。** 未完成真实旧数据迁移演练前，保留 `public/legacy/`、旧版 IndexedDB 媒体存储、localStorage 镜像、旧 Undo/媒体队列解析和必要的格式适配器。
+8. **媒体清理不能误删。** 引用源不完整、身份/版本不一致、并发写入或网络结果不明时一律不删除；当前 Vue 云端孤儿对象清理是完整扫描、双重核对、人工确认的保守流程，与旧版后台自动 GC 行为不同，必须显式记录差异。
+9. **工具与成本约束。** 优先使用开源、免费工具与 GitHub-hosted Actions/Pages；不为迁移引入必须订阅的商业 SDK/测试平台。免费套餐限制、数据库备份缺口和运行额度要如实记录。
+10. **分批交付与停止点。** 每次“继续”只做一个可审查的小批次，先查代码和文档，再测试、建 PR、CI 通过、合并 main，核对 main HEAD 和部署结果后停下来等待下一次授权。
+11. **生产环境操作边界。** 未经明确授权不执行 Supabase 生产 DDL/DML、不改 Auth/RLS/Bucket/Edge Function、不上传/移动/删除生产附件、不读取个人工作区 JSONB 内容；真实跨用户测试只使用专用 disposable 测试账号与随机测试对象。
+
+## 2. 目标架构与数据契约
+
+| 层次 | 当前方案 / 不变约束 |
+|---|---|
+| 前端 | Vue 3、TypeScript、Vite、Pinia、Vue Router |
+| 富文本 | Tiptap、DOMPurify；保留 V21.2.10 HTML/字体/字号/颜色/高亮/表格/媒体引用兼容 |
+| 本地数据 | Dexie / IndexedDB，Workspace V5；`workspaceFingerprint` 用于并发/漂移检测 |
+| 旧版桥接 | `public/legacy/` 完整 V21.2.10 runtime；旧 localStorage key 作兼容镜像和外部更新提示 |
+| 云端工作区 | Supabase PostgreSQL `public.embedded_learning_workspaces`，每用户 owner-scoped 一行、revision CAS |
+| 云端媒体 | private `knowledge-media` Bucket；`supabase-storage://` 稳定 owner 路径；单对象 50 MiB 上限 |
+| 本地媒体 | 与 V21.2.10 兼容的 IndexedDB DB/store；`indexeddb-media://` 稳定引用 |
+| 备份 | JSON V5 只包含结构和媒体引用；完整 ZIP32 无压缩归档包含 manifest 与被引用附件二进制，并校验 CRC32 |
+| 自动化 | Node/Vitest 合同测试、旧版 Node/Chromium 回归、Vue Playwright/Chromium smoke、GitHub Actions、Pages |
+
+Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，PostgreSQL 17）。工作区表使用 owner-scoped SELECT/INSERT/UPDATE；Bucket 为 private，并按对象路径第一段的 Auth UUID 隔离。只允许前端 publishable/anon key。
+
+## 3. 之前工程师已完成的主要工程阶段
+
+这一节汇总 PR #1–#32 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
+
+| PR | 已完成工作 |
+|---|---|
+| [#1](https://github.com/ljw-1997/zhixing-workspace-next/pull/1) | 建立 Vue 工作区同步协调器：Realtime、revision 观察、跨标签页变化感知和冲突保护。 |
+| [#2](https://github.com/ljw-1997/zhixing-workspace-next/pull/2) | 修正同步协调器生命周期、定时器/订阅清理及并发刷新边界。 |
+| [#3](https://github.com/ljw-1997/zhixing-workspace-next/pull/3) | 建立 owner-scoped private media transport，统一私有媒体上传、下载和签名 URL。 |
+| [#4](https://github.com/ljw-1997/zhixing-workspace-next/pull/4) | Vue 工作区手动推送前处理媒体、替换稳定引用，再用 revision CAS 提交。 |
+| [#5](https://github.com/ljw-1997/zhixing-workspace-next/pull/5) | 云端工作区恢复前先迁移/准备旧媒体引用，防止云端正文恢复后附件断链。 |
+| [#6](https://github.com/ljw-1997/zhixing-workspace-next/pull/6) | 设置页增加媒体核验队列只读盘点与可见性；本阶段不删除 Storage 对象。 |
+| [#7](https://github.com/ljw-1997/zhixing-workspace-next/pull/7) | 增加 Phase 10.5 媒体同步/故障注入回归，覆盖网络不确定结果和 CAS/队列语义。 |
+| [#8](https://github.com/ljw-1997/zhixing-workspace-next/pull/8) | 增加浏览器与 Supabase 验收手册，区分浏览器模拟测试与真实账号验收。 |
+| [#9](https://github.com/ljw-1997/zhixing-workspace-next/pull/9) | 对 Supabase Workspace/Storage RLS 做只读定义核验，保留真实双用户请求测试缺口。 |
+| [#10](https://github.com/ljw-1997/zhixing-workspace-next/pull/10) | 强化 Supabase publishable/anon key 的角色识别和密钥校验，防止服务端密钥进入客户端。 |
+| [#11](https://github.com/ljw-1997/zhixing-workspace-next/pull/11) | 恢复跨工作区全局搜索和个人称呼偏好。 |
+| [#12](https://github.com/ljw-1997/zhixing-workspace-next/pull/12) | 恢复 Auth 密码恢复流程和 Supabase 项目容量指标入口/契约。 |
+| [#13](https://github.com/ljw-1997/zhixing-workspace-next/pull/13) | 建立有完整引用扫描与人工确认保护的云端孤儿媒体清理。 |
+| [#14](https://github.com/ljw-1997/zhixing-workspace-next/pull/14) | 补齐受保护的媒体感知同步路径；仅在准备媒体与 revision 基线核验后写入。 |
+| [#15](https://github.com/ljw-1997/zhixing-workspace-next/pull/15) | 版本化并部署 `usage-monitor` Edge Function；真实 allowlist 用户调用仍需单独验收。 |
+| [#16](https://github.com/ljw-1997/zhixing-workspace-next/pull/16) | 恢复受保护的工作区重置：fingerprint、Recovery snapshot、同步保护和显式确认。 |
+| [#17](https://github.com/ljw-1997/zhixing-workspace-next/pull/17) | 将旧版媒体 GC 意图纳入新版受保护的孤儿对象清理核验流程。 |
+| [#18](https://github.com/ljw-1997/zhixing-workspace-next/pull/18) | 编写 disposable user / browser acceptance runbook，约束真实媒体测试数据和清理边界。 |
+| [#19](https://github.com/ljw-1997/zhixing-workspace-next/pull/19) | 移除云媒体清理不必要的 24 小时保留门槛；仍必须满足完整扫描和人工确认。 |
+| [#20](https://github.com/ljw-1997/zhixing-workspace-next/pull/20) | 将本地媒体仓库接入 Vue 应用，同时保留兼容 IndexedDB 格式和稳定引用。 |
+| [#21](https://github.com/ljw-1997/zhixing-workspace-next/pull/21) | 将 ZIP32 备份/恢复服务迁入 Vue；保持 V21.2.10 manifest/归档兼容。 |
+| [#22](https://github.com/ljw-1997/zhixing-workspace-next/pull/22) | 将云端媒体待清理意图持久化并接入 Vue 盘点/治理。 |
+| [#23](https://github.com/ljw-1997/zhixing-workspace-next/pull/23) | 将安全本地媒体回收迁入 Vue，加入 Recovery/Undo/编辑器/跨标签租约保护。 |
+| [#24](https://github.com/ljw-1997/zhixing-workspace-next/pull/24) | 恢复显式的本地侧同步冲突处理，不在冲突时静默覆盖任一方。 |
+| [#25](https://github.com/ljw-1997/zhixing-workspace-next/pull/25) | 补齐知识库编辑器格式工具实现和 Vue 迁移指导的兼容性。 |
+| [#26](https://github.com/ljw-1997/zhixing-workspace-next/pull/26) | 将 V21.2.10 损坏工作区 Recovery mode 迁入 Vue，包括原始快照、JSON/ZIP 恢复和受保护的空白重置。 |
+| [#27](https://github.com/ljw-1997/zhixing-workspace-next/pull/27) | 完成重构审查和旧运行时退出路线图；补强旧版 Chromium 测试路径/CI，并推进新 Vue 浏览器 smoke 与删除行为差异修复。 |
+| [#28](https://github.com/ljw-1997/zhixing-workspace-next/pull/28) | 增加知识库富文本新增、加粗、分类/全文搜索、元数据编辑、刷新留存和删除撤销浏览器验收。 |
+| [#29](https://github.com/ljw-1997/zhixing-workspace-next/pull/29) | 增加本地 IndexedDB PNG/文本附件上传、SVG 拒绝、刷新图片解码、附件下载及删除撤销媒体保留验收。 |
+| [#30](https://github.com/ljw-1997/zhixing-workspace-next/pull/30) | 增加 JSON V5 备份下载、有效导入、损坏文件拒绝、刷新恢复和本地媒体引用保留验收。 |
+| [#31](https://github.com/ljw-1997/zhixing-workspace-next/pull/31) | 增加完整 ZIP manifest/CRC/媒体字节核验、损坏归档 fail-closed、全新浏览器 IndexedDB 媒体恢复验收。 |
+| [#32](https://github.com/ljw-1997/zhixing-workspace-next/pull/32) | 建立根目录进度文件并记录 PR #31/CI/Pages 完成状态；本轮将其升级为全项目总进度台账。 |
+
+### 3.1 关键历史阶段说明
+
+- **Phase 1–7：核心业务及存储/备份基础。** Vue 主框架、Workspace V5、Dexie、日常记录、记账、资源收藏、知识库、媒体仓库和 ZIP32 备份逐步建立。详见 `docs/PHASE1-STATUS.md` 与 `docs/PHASE2-RECORDS.md` 至 `docs/PHASE7-BACKUP.md`。
+- **Phase 8–9：媒体生命周期和同步协调。** 媒体引用图覆盖当前工作区、远端工作区、Recovery、Undo、编辑器草稿、跨标签租约和旧版队列；同步协调器管理 Realtime、轮询、外部更新和 revision CAS。
+- **Phase 10–11：私有媒体传输、同步与安全清理。** 统一 Storage transport，媒体感知推送/恢复，持久核验队列、故障注入、RLS 只读检查、Auth/容量、手动清理、工作区重置和媒体回收。
+- **Phase 12 以后 / PR #20–#26：旧能力迁入 Vue。** 本地媒体、ZIP32、云媒体清理意图、本地回收、冲突解决、编辑器格式及损坏工作区 Recovery mode。
+- **PR #27–#32：功能回归和浏览器验收基础设施。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
+
+## 4. 各业务域总体状态（实现与验收分开记录）
+
+| 业务域 | Vue 实现状态 | 已有验证 | 尚缺验证 / 备注 |
 |---|---|---|---|
-| [#28](https://github.com/ljw-1997/zhixing-workspace-next/pull/28) | 知识库富文本新增、加粗、分类/全文搜索、元数据编辑、刷新留存、删除撤销浏览器验收 | `ef57f51b40dc870ddbc9a380f4fcd8a41758c30a` | PR CI #125 通过；Pages #126 build/deploy 通过 |
-| [#29](https://github.com/ljw-1997/zhixing-workspace-next/pull/29) | 本地 IndexedDB PNG/文本附件上传、SVG 拒绝、刷新解码、附件下载、删除撤销媒体保留 | `0c1f57ce446ea5f42ba751b732d28969ed20c53c` | PR CI #127 通过；Pages #128 build/deploy 通过 |
-| [#30](https://github.com/ljw-1997/zhixing-workspace-next/pull/30) | Workspace V5 JSON 下载、有效导入、损坏 JSON fail-closed、刷新恢复和本地媒体引用保留 | `ae6dbd3fb3c42ab2fd095480eb1fcb1ff133813b` | PR CI #130 通过；合并后 Pages #131 build/deploy 通过 |
-| [#31](https://github.com/ljw-1997/zhixing-workspace-next/pull/31) | 完整 ZIP 导出、manifest/媒体字节/CRC 检查、损坏归档拒绝、全新浏览器 IndexedDB 媒体恢复、刷新后图片解码和附件精确下载 | `8788ec1ddca8dbaccc9ff6cf3e7dc841e875b55a` | PR CI #133 通过；合并后 Pages #134 build/deploy 通过 |
+| 总览/导航 | 已迁移 | 构建、路由/领域测试 | 主要模块入口和关键数据统计仍可加浏览器 smoke |
+| 日常记录 | 已迁移 | CRUD/撤销合同与 Chromium 创建、编辑、撤销、刷新留存 | 更完整的过滤、边界值和跨标签冲突浏览器验收 |
+| 记账 | 已迁移完整 CRUD；人员、类别、事项模板及统计视图在代码/领域层存在 | 记账人创建、支出录入浏览器 smoke；Node/合同测试 | 模板复用、编辑/删除、类别统计/人员贡献/月季筛选完整 E2E |
+| 资源收藏 | 已迁移 | 新增/编辑/URL 规范化去重/分类标签/筛选/删除撤销浏览器验收 | 更多键盘、分页/空状态和跨标签边界 |
+| 知识库 | 已迁移；Tiptap 保留旧格式词汇，支持本地/云端媒体引用 | 卡片新增/编辑/搜索/持久化/撤销；本地图片/附件与下载 smoke | 完整 toolbar 矩阵逐按钮 E2E（标题、颜色、高亮、对齐、缩进、列表、链接、表格、代码块、撤销重做）；云端真实账号测试 |
+| 全局搜索 | 已迁移 | workspace-search Node 测试 | Vue 页面级跨模块搜索浏览器验收 |
+| 个人偏好 | 已迁移 | profile-name Node 测试 | 设置页保存/刷新浏览器验收 |
+| Auth/密码恢复 | 已迁移 | Auth/capacity 合同测试 | 真实邮件、回调、登录/退出、密码找回会话和两个用户的真实隔离 |
+| 项目容量 | Edge Function 和 UI 已建立并版本化部署 | payload/白名单合同测试 | 合法 allowlist 用户真实调用及未授权用户 403 |
+| 本地持久化 | 已迁移，IndexedDB 为主存储 | Schema V5、fingerprint、媒体合同和浏览器刷新测试 | 关闭浏览器重启、真实 HTTPS、跨设备迁移演练 |
+| JSON 备份 | 已迁移 | PR #30 浏览器验收 | JSON 不包含媒体二进制，完整附件必须用 ZIP |
+| 完整 ZIP | ZIP32 服务已迁移 | PR #31 manifest/CRC/路径/原始字节、损坏归档拒绝、新 IndexedDB 恢复及刷新下载 | 旧版归档真实样本和云端私有附件 ZIP 导入/导出账号验收 |
+| Recovery mode | 已迁移（PR #26） | UI/Store/Reset Node 合同测试 | 本轮补 Recovery 页面真实 Chromium 闭环；云端/跨设备损坏恢复仍待真实测试 |
+| 同步协调器 | 已迁移核心机制 | coordinator、Realtime 生命周期、CAS、媒体故障注入及模拟浏览器合同 | 同浏览器双标签、两台真实设备 revision CAS、断网恢复和网络响应不确定结果 |
+| 云端媒体上传/下载 | owner-scoped private transport 已迁移 | private-media 与 storage 合同测试 | 两个真实 Auth 用户间上传/下载拒绝、字节级复用和签名 URL |
+| 本地媒体回收 | 安全回收逻辑已迁移 | 引用图/Undo/Recovery/租约合同 | 真浏览器多标签租约和真实 IndexedDB 长时间运行 |
+| 云端孤儿媒体清理 | Vue 已迁移人工确认的完整扫描、双重核验、限量删除、删除后复核 | cloud cleanup contracts 和审查文档 | disposable Auth 用户真实对象验收；有意不同于旧版后台自动 GC |
+| 旧版退出 | 尚未完成 | 旧版 Node 及 12 个 Chromium 脚本进入 CI；完整旧 UI 仍保留 | 必须在真实迁移演练、所有数据/媒体/同步验收和兼容期限后才移除 `public/legacy/` |
 
-PR #30 首次 CI #129 的失败是测试定位器同时命中 JSON 与 ZIP 两个文件输入框；已将定位器限定为 JSON MIME，CI #130 全部通过。JSON 仅包含结构化工作区和媒体引用，不包含附件二进制。
+## 5. 目前明确保留的行为差异与运维风险
 
-## 最近完成批次：完整 ZIP 备份/恢复浏览器验收
+### 5.1 云端媒体回收不是旧版自动 GC
 
-**状态：已完成**
+旧版 V21.2.10 存在 owner-scoped pending Storage GC 自动队列和重试；新版 Vue 将其改成完整扫描、身份/版本/指纹一致性检查、两轮扫描、人工确认、最多 100 个一批和删除后复核。该策略更保守，但不是逐项行为完全相同。不得为追求表面 parity 而恢复未经确认的后台 Storage 删除。
 
-- PR：[ #31 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/31)，已于 2026-12-11 合并。
-- 合并提交：`8788ec1ddca8dbaccc9ff6cf3e7dc841e875b55a`；合并后已核实 `main` HEAD 与之相同。
-- PR CI #133：全部通过；Vue Chromium 日志包含完整 ZIP 新增验收 PASS 标记。
-- 合并后 Pages #134：build 和 deploy 均成功。
-- PR 初次的文档提交漏带 smoke 脚本，随后已补入同一 PR；#132 为取消的旧尝试，不作为验收依据。最终验收以最新 head `24407dc0b20496e4406430a1aae5fc2584faf1c5` 对应的 CI #133 为准。
+### 5.2 真实 Auth / Storage / 双设备验收尚未完成
 
-分支：`refactor/phase17-full-zip-browser-acceptance`
-功能分支 head：`24407dc0b20496e4406430a1aae5fc2584faf1c5`
+只读 RLS 定义核验、mock、Vitest 或 CI 绿灯不能证明两个真实用户互相隔离，也不能证明两台设备的实时 CAS 网络链路。必须用专用测试项目/账号和随机 disposable 对象。
 
+### 5.3 数据库备份与生产操作
 
-本批已完成验收：
-- 在现有 Vue Chromium smoke 中导出完整 ZIP，检查 ZIP CRC、`manifest.json`、Workspace V5 和附件清单。
-- 比对 PNG 与文本附件的二进制字节，确认 ZIP 真正包含媒体文件。
-- 篡改一份 ZIP 中的附件 payload，不更新 CRC；验证恢复拒绝且空白测试工作区不变。
-- 使用全新浏览器上下文导入未损坏的 ZIP，证明媒体原件会在新的 IndexedDB 中重建，而不是复用导出页面已有对象。
-- 刷新后验证图片自然尺寸已解码，并下载文本附件逐字节比对。
-- 更新迁移矩阵、回归 README 和本进度文件。
+2026-12-11 的只读审查报告记录 Supabase Free Plan 未配置自动数据库备份，Auth Leaked Password Protection 有一项 Advisor 警告。进行任何生产 schema/data 操作前，必须重新核对 Dashboard 当前套餐/Advisor，并先建立可验证的外部备份。上述是审查时的记录，不代表已在本轮重新修改或重新检查生产配置。
 
-边界：测试构建清空 Supabase URL / publishable key，仅验证本地 IndexedDB，不连接真实 Auth，不上传/删除 Supabase Storage 对象；不修改生产数据、业务逻辑、Schema、RLS 或 Bucket。
+### 5.4 未经授权不碰生产数据
 
-## 当前已知完成状态
+此前只读审查没有读取 Workspace JSONB 的个人业务内容，也没有执行 DDL/DML、Auth 设置更改、RLS 变更、Bucket 操作或上传/删除附件。后续继续保持此边界。
 
-- PR #28/#29/#30/#31 均已成功合并 main。
-- 最新已确认线上 Pages 发布：Actions #134 success（PR #31 合并后）。
-- 最新已确认业务代码主线：PR #31 合并提交 `8788ec1ddca8dbaccc9ff6cf3e7dc841e875b55a`；本轮随后仅增加进度记录文档更新。
-- 已覆盖：记录、记账基础流程、资源收藏、知识库富文本基本操作、知识库本地媒体、JSON V5 导入/导出、完整 ZIP 本地导出/恢复和 CRC fail-closed。
-- 完整 ZIP 云端媒体恢复仍需专用测试账号单独验收；本轮 ZIP smoke 只运行本地 IndexedDB 模式。
+## 6. 当前工作批次：Recovery mode 浏览器验收
 
-## 后续仍待逐项验收
+状态：进行中；尚未创建 PR。
+分支：`refactor/phase18-recovery-mode-browser-acceptance`
+分支基线：`0629ec368dead2f17f74ea978914a68ad5897c8d`
 
-1. Recovery mode 的 JSON/ZIP 恢复、异常快照下载与失败保护。
-2. 记账模板复用、统计视图和更多边界交互。
-3. 知识库完整富文本工具矩阵（标题/列表/对齐/缩进/链接/表格/代码块/撤销重做等）。
-4. 云端专用测试账号验证：私有 Storage 上传/下载/字节级复用/用户隔离；双设备 revision CAS 和网络恢复。
-5. 真实 Auth/Storage 行为只有在有专用测试账号与明确测试数据边界时才开展；不得猜测账号或改动生产数据。
+本批只覆盖已迁入 Vue 的 Recovery mode UI：
+- 新浏览器配置建立基线后，仅损坏 legacy localStorage mirror，验证应用进入 RecoveryRequiredView 且不呈现普通编辑工作区。
+- 下载原始损坏数据，验证文件字节/内容与原始字符串一致；下载之前“初始化空工作区”保持禁用。
+- 试图导入损坏 JSON / CRC 损坏 ZIP，验证 fail closed、Recovery mode 不退出、原始 Recovery snapshot 仍在 IndexedDB。
+- 恢复有效 JSON V5 后验证页面退出 Recovery、工作区字段正确且刷新后仍有效。
+- 恢复有效 ZIP 后验证媒体在新 IndexedDB 中重建、图片解码、附件刷新后可精确下载。
+- 单独验证：用户下载原始数据后明确确认初始化空工作区，才能退出 Recovery；原始 Recovery snapshot 必须保留。
+- 本批更新根目录总进度、功能矩阵和回归 README。
 
-## 每批执行约定
+安全边界：E2E 构建清空 Supabase URL / publishable key，只测本地 IndexedDB；不连接真实 Auth，不上传/删除 Supabase Storage，不改业务逻辑/Schema/RLS/Bucket/生产数据。
 
-1. 开始时先读本文件、迁移矩阵和最新 `main`。
-2. 每次只推进一个有限批次；测试与文档同步更新。
-3. 通过隔离浏览器测试、旧版回归、类型检查、单元/合同测试和生产构建；CI 全绿后创建/更新 PR 并合并。
-4. 合并后核实 PR merged、`main` HEAD 等于 merge commit，并检查 Pages 发布工作流。
-5. 每次执行都更新本文件，使下一批能从仓库内的最新状态继续；达到本轮合并检查点后停止，不自行开始下一批。
+## 7. 本批开始时的主线与发布状态
+
+- `main`：`0629ec368dead2f17f74ea978914a68ad5897c8d`（PR #32 文档进度合并提交）。
+- PR #31 完整 ZIP 浏览器验收：CI #133 success，合并后 Pages #134 build/deploy success。
+- PR #32 总进度文档更新：CI #135 success，合并后 Pages #136 success。
+- PR #28–#32 与更早 PR #1–#27 均已合并 main。
+
+## 8. 下一阶段候选顺序（完成本批之后）
+
+1. 记账模板复用/编辑/删除与统计视图的 Vue 浏览器验收。
+2. 知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
+3. 全局搜索、个人偏好和其它页面交互覆盖。
+4. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
+5. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
+6. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
+7. 旧版 runtime retirement：只有全部业务和真实环境放行条件满足后才开始，保留数据适配器直至过渡结束。
+
+## 9. 每次继续的执行门槛
+
+1. 先读本文件、功能矩阵、审查路线图和最新 main。
+2. 每轮只完成一个有限批次；功能、测试、文档和本文件同批更新。
+3. 必须通过 TypeScript、Node/Vitest、旧版 Node、旧版 Chromium、生产构建、Vue Chromium smoke。
+4. CI 全绿后核对 PR head 与 CI head 一致，合并 PR。
+5. 核实 PR merged、main HEAD 等于 merge commit；检查 Pages build/deploy。
+6. 最终更新本文件，使本轮完成情况、验证链接、主线 SHA 和待办对下轮可直接使用；然后停止，不自行开始下一批。
