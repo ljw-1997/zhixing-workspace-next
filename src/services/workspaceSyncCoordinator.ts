@@ -593,7 +593,12 @@ async function connectUser(userId: string, expectedGeneration: number) {
   startPolling(expectedGeneration);
   if (retryTimer === null && state.value.connection === 'connecting') {
     state.value.connection = 'connected';
-    setMessage('云端版本已读取；本地保存仍需由用户明确推送。');
+    setMessage(state.value.autoSyncEnabled
+      ? '云端版本已读取；后续本机修改会自动上传并通过 revision CAS 校验。'
+      : '云端版本已读取；首次迁移与版本冲突仍需用户明确确认。');
+    if (state.value.autoSyncEnabled && state.value.localDirty) {
+      scheduleAutomaticPush(0, expectedGeneration);
+    }
   }
 }
 
@@ -821,7 +826,7 @@ export function markRemoteRevisionReviewed(revision: number, updatedAt: string |
     acknowledgedFingerprint = currentFingerprint();
     localFingerprint = acknowledgedFingerprint;
     enableAutomaticSync();
-  } else if (newerAlreadyObserved) {
+  } else if (newerAlreadyObserved || revision <= 0) {
     disableAutomaticSync();
   }
   setMessage(newerAlreadyObserved
