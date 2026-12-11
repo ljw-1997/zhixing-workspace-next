@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ a16ef9435ac8ef1452afc50850b4dc202df433a7`（PR #37 知识库工具栏验收合并后）
+最近已完成主线基线：`main @ 0b2a694e236614f8398ac451161f1ac6b134a2df`（PR #38 全局搜索验收合并后）
 本轮开始主线：`main @ a16ef9435ac8ef1452afc50850b4dc202df433a7`
-本轮代码与 CI 验收批次：PR #38 全局搜索页面级 Chromium 验收（Run #165 success）
+本轮完成批次：PR #38 全局搜索页面级 Chromium 验收（Run #165 / Run #167 success；合并后 Pages Run #168 build/deploy success）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -88,6 +88,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | [#35](https://github.com/ljw-1997/zhixing-workspace-next/pull/35) | 为记账模块增加 Vue Chromium 端到端验收：事项模板复用/默认类别、模板编辑删除与交易历史快照、双记账人分布、收入支出结余、类别/人员统计、时间与类型筛选及刷新持久化。 |
 | [#36](https://github.com/ljw-1997/zhixing-workspace-next/pull/36) | 文档专用 PR：归档 PR #35 的记账浏览器验收、CI #141、Pages #142 和最新主线基线。 |
 | [#37](https://github.com/ljw-1997/zhixing-workspace-next/pull/37) | 修复知识库 Tiptap 列表对齐/选区格式行为，并增加 56 项旧版工具栏 Chromium parity matrix；已合并。 |
+| [#38](https://github.com/ljw-1997/zhixing-workspace-next/pull/38) | 为全局搜索增加 Vue 页面级 Chromium 验收：跨知识库、资源、日常记录检索字段，结果顺序/计数、空状态、精确实体跳转及刷新持久化；已合并。 |
 
 ### 3.1 关键历史阶段说明
 
@@ -95,7 +96,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - **Phase 8–9：媒体生命周期和同步协调。** 媒体引用图覆盖当前工作区、远端工作区、Recovery、Undo、编辑器草稿、跨标签租约和旧版队列；同步协调器管理 Realtime、轮询、外部更新和 revision CAS。
 - **Phase 10–11：私有媒体传输、同步与安全清理。** 统一 Storage transport，媒体感知推送/恢复，持久核验队列、故障注入、RLS 只读检查、Auth/容量、手动清理、工作区重置和媒体回收。
 - **Phase 12 以后 / PR #20–#26：旧能力迁入 Vue。** 本地媒体、ZIP32、云媒体清理意图、本地回收、冲突解决、编辑器格式及损坏工作区 Recovery mode。
-- **PR #27–#37：功能回归、浏览器验收基础设施和整体进度交接。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
+- **PR #27–#38：功能回归、浏览器验收基础设施和整体进度交接。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
 
 ## 4. 各业务域总体状态（实现与验收分开记录）
 
@@ -160,13 +161,13 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 安全边界：E2E bundle 构建时清空 Supabase URL / publishable key；本批只测试本地 IndexedDB 与 localStorage，不连接真实 Supabase Auth，不访问云端用户工作区，不上传/删除 Storage 对象，不改业务逻辑、Schema、RLS、Bucket 或生产数据。真实 Auth、云端附件恢复和跨设备恢复仍需专用测试账号。
 
-## 7. 主线与发布状态（PR #37 知识库工具栏验收合并后）
+## 7. 主线与发布状态（PR #37–#38 合并后）
 
-- 本轮开始主线：`1fdd22cdf91c2f48fcb2f9d99c5b6981642064f3`。
-- PR #37 head：`95563a3dfdcb7cfc7707c8b7482572354e86618a`；合并提交及合并后 `main` HEAD：`a16ef9435ac8ef1452afc50850b4dc202df433a7`。
-- PR #37 Run #159：TypeScript、单元/回归、旧版 Node/Chromium、生产构建、隔离 Vue E2E、workspace smoke 和知识库完整工具栏矩阵全部通过；Run #161 对文档提交复验亦全部通过。
-- 合并后 Pages Run #162：build success、deploy success；已核实 `main` HEAD 等于 PR #37 merge commit。
-- PR #37 没有改动 Supabase 生产 Auth/RLS/Bucket/Edge Function 或工作区数据；工具栏验收只覆盖隔离本地 IndexedDB 模式。
+- 本轮开始主线：`a16ef9435ac8ef1452afc50850b4dc202df433a7`（PR #37 合并后）。
+- PR #38 head：`1bea4d5abfc465915130e027568d107ff31ba745`；合并提交及当前 `main` HEAD：`0b2a694e236614f8398ac451161f1ac6b134a2df`。
+- PR #38 Run #165（代码提交）及 Run #167（文档更新）均 success；TypeScript、单元/回归、旧版 Node/Chromium、生产构建、隔离 Vue E2E、workspace smoke、全局搜索和知识库工具栏矩阵全部通过。
+- 合并后 Pages Run #168：build success、deploy success；已核实 `main` HEAD 与 PR #38 merge commit 完全一致。
+- PR #37 合并后 Pages Run #162 亦已 build/deploy success。PR #37、#38 均未修改 Supabase 生产 Auth/RLS/Bucket/Edge Function 或个人工作区数据。
 
 ## 8. 最近完成批次：记账模板复用与统计视图 Chromium 验收
 
@@ -190,9 +191,9 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 9. 下一阶段候选顺序（下一轮单批选择）
 
-1. **已完成并合并（PR #37）**：知识库完整 Tiptap toolbar parity matrix；main 合并提交 `a16ef9435ac8ef1452afc50850b4dc202df433a7`，合并后 Pages Run #162 build/deploy 均成功。
-2. **当前批次代码与自动化验收已通过（PR #38，Run #165 success）**：全局搜索跨日常记录、知识卡片和资源收藏的页面级 Chromium 验收。
-3. 个人偏好及其它页面交互覆盖。
+1. **已完成并合并（PR #37）**：知识库完整 Tiptap toolbar parity matrix；main 合并提交 `a16ef9435ac8ef1452afc50850b4dc202df433a7`，Pages Run #162 build/deploy 均成功。
+2. **已完成并合并（PR #38）**：全局搜索跨日常记录、知识卡片和资源收藏页面级 Chromium 验收；main 合并提交 `0b2a694e236614f8398ac451161f1ac6b134a2df`，Pages Run #168 build/deploy 均成功。
+3. 个人偏好及其它页面交互覆盖（下一轮只选其中一个小模块）。
 4. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
 5. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
 6. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
@@ -209,18 +210,19 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 本地 Chromium 矩阵覆盖 56 项旧版工具栏操作，并验证撤销/重做、格式组合、链接/表格输入校验、标题/列表转换、保存/刷新/重开、IndexedDB 图片/附件恢复和下载。
 - 本批未修改 Supabase 生产数据/Auth/RLS/Bucket/Edge Function；真实 Auth、多用户隔离、云端私有附件和双设备同步仍需专用测试环境。
 
-## 11. 当前批次：全局搜索页面级浏览器验收
+## 11. 最近完成批次：全局搜索页面级浏览器验收
 
-**代码与自动化验收状态：已通过（PR #38）。**
+**状态：已合并并部署**
 
-- PR：[ #38 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/38)，分支 `refactor/phase21-global-search-parity`。
-- PR head：`5813ff7c3e64f5d94f89d45dc3eda198762b0069`；base main：`a16ef9435ac8ef1452afc50850b4dc202df433a7`。
-- GitHub Actions [Run #165](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48762191390)：build success；TypeScript、单元/回归、旧版 Node、生产构建、旧版 Chromium、隔离 Vue E2E build/preview、Vue workspace smoke、全局搜索 browser smoke 和知识库 toolbar matrix 全部通过。
+- PR：[ #38 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/38)，已于 2026-12-11 合并；分支 `refactor/phase21-global-search-parity`。
+- PR head：`1bea4d5abfc465915130e027568d107ff31ba745`；合并提交 / 当前 `main` HEAD：`0b2a694e236614f8398ac451161f1ac6b134a2df`。
+- GitHub Actions Run #165（代码提交）与 Run #167（本批进度文档提交）均 success；TypeScript、单元/回归、旧版 Node/Chromium、生产构建、隔离 Vue E2E build/preview、workspace smoke、全局搜索 browser smoke、知识库 toolbar matrix 全部通过。
+- 合并后 GitHub Pages [Run #168](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48763406449)：build success、deploy success；main HEAD 已核实与 merge commit 相同。
 - 新增 `tests/e2e/vue-global-search-smoke.py`，并接入 `.github/workflows/pages.yml`。浏览器用真实 UI 创建日常记录、资源和知识卡片，验证顶部全局入口、空格裁剪/大小写折叠、三类结果稳定顺序与数量、知识正文/分类、资源说明/标签/URL、记录正文/下一步字段、无结果/空输入、点击结果准确打开对应详情，以及完整刷新后仍可检索。
 - E2E 使用全新本地 IndexedDB profile；隔离构建/预览时 Supabase URL 与 Publishable Key 为空，测试断言没有 Supabase 外部请求。该结果证明本地 Vue 页面和本地工作区索引行为，不代表真实 Auth/RLS、多用户隔离、云端同步或跨设备索引刷新。
 - 本批未发现需要修改搜索算法的行为缺陷；Run #164 首轮失败是测试 fixture 的 URL 路径使用连字符、查询词误用下划线，已修正测试字符串，Run #165 全绿。没有改动搜索业务实现、旧版 runtime、Supabase 生产资源或工作区数据。
 
-本批代码与 CI 验收已完成；合并及 Pages 发布状态将在合并核验步骤中记录。本轮不自动开始个人偏好或其它模块。
+本批已合并、部署并完成归档；下一批个人偏好或其它模块不自动开始。
 
 ## 12. 每次继续的执行门槛
 
