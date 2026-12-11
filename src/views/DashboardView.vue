@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { useWorkspaceStore } from '../stores/workspace';
+import { createKnowledgeExcerpt } from '../domain/knowledge/knowledge-utils.mjs';
 
 const store = useWorkspaceStore();
 const displayName = computed(() => String(store.workspace.profileName || '朋友').trim() || '朋友');
@@ -36,6 +37,12 @@ const weekHoursLabel = computed(() => {
   return minutes ? (weekMinutes.value / 60).toFixed(1) : String(hours);
 });
 const lastRecords = computed(() => [...store.workspace.records].sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 5));
+const recentNotes = computed(() => [...store.workspace.notes]
+  .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')))
+  .slice(0, 3));
+// V21.2.10 shows the first three resources in their stored collection order.
+const recentResources = computed(() => store.workspace.resources.slice(0, 3));
+const noteExcerpt = (content: string) => createKnowledgeExcerpt(content, 72);
 const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(new Date(`${value}T12:00:00`));
 </script>
 
@@ -46,7 +53,11 @@ const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month:
         <span class="overline">YOUR PERSONAL WORKSPACE</span>
         <h2>{{ displayName }}，让重要的事情，有处可循。</h2>
         <p>数据已在新架构中建立独立副本，旧版完整功能仍保留为兼容入口。模块将逐步迁移，迁移完成前不会关闭旧版能力。</p>
-        <a class="button button-light" :href="legacyHref">打开 V21.2.10 完整工作台 <span>↗</span></a>
+        <div class="welcome-actions">
+          <RouterLink class="button button-light" :to="{ name: 'records', query: { create: '学习' } }">＋ 新增日常记录</RouterLink>
+          <RouterLink class="button button-outline" :to="{ name: 'knowledge', query: { create: '1' } }">＋ 新建知识卡片</RouterLink>
+          <a class="welcome-legacy-link" :href="legacyHref">打开 V21.2.10 完整工作台 ↗</a>
+        </div>
       </div>
       <div class="welcome-orbit" aria-hidden="true"><span>知</span><i></i><b></b></div>
     </section>
@@ -87,16 +98,62 @@ const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month:
       </div>
     </section>
 
-    <section class="content-panel">
-      <div class="section-heading"><div><span class="overline">RECENT ACTIVITY</span><h3>最近的日常记录</h3></div><RouterLink to="/records" class="text-link">查看全部 →</RouterLink></div>
-      <div v-if="lastRecords.length" class="record-list">
-        <div v-for="record in lastRecords" :key="record.id" class="record-row">
-          <div class="record-date"><b>{{ displayDate(record.date) }}</b><small>{{ record.domain }}</small></div>
-          <div class="record-main"><strong>{{ record.title }}</strong><p>{{ record.content || record.next || '暂无正文' }}</p></div>
-          <span class="record-minutes">{{ record.minutes }} 分钟</span>
+    <section class="dashboard-content-grid">
+      <section class="content-panel dashboard-recent-records">
+        <div class="section-heading"><div><span class="overline">RECENT ACTIVITY</span><h3>最近的日常记录</h3></div><RouterLink to="/records" class="text-link">查看全部 →</RouterLink></div>
+        <div v-if="lastRecords.length" class="record-list">
+          <RouterLink
+            v-for="record in lastRecords"
+            :key="record.id"
+            :to="{ name: 'records', query: { recordId: record.id } }"
+            class="record-row dashboard-record-link"
+          >
+            <div class="record-date"><b>{{ displayDate(record.date) }}</b><small>{{ record.domain }}</small></div>
+            <div class="record-main"><strong>{{ record.title }}</strong><p>{{ record.content || record.next || '暂无正文' }}</p></div>
+            <span class="record-minutes">{{ record.minutes }} 分钟</span>
+          </RouterLink>
         </div>
+        <div v-else class="empty-state"><span>✦</span><b>暂时还没有记录</b><p>从一条简短记录开始，把正在推进的事留个痕迹。</p><RouterLink class="text-link" :to="{ name: 'records', query: { create: '学习' } }">新增日常记录 →</RouterLink></div>
+      </section>
+
+      <div class="dashboard-side-stack">
+        <section class="content-panel dashboard-recent-notes">
+          <div class="section-heading"><div><span class="overline">RECENT KNOWLEDGE</span><h3>最近沉淀</h3></div><RouterLink to="/knowledge" class="text-link">打开知识库 →</RouterLink></div>
+          <div v-if="recentNotes.length" class="dashboard-recent-list">
+            <RouterLink
+              v-for="note in recentNotes"
+              :key="note.id"
+              :to="{ name: 'knowledge', query: { noteId: note.id } }"
+              class="dashboard-recent-note"
+            >
+              <span class="dashboard-recent-icon" aria-hidden="true">▤</span>
+              <span class="dashboard-recent-copy"><strong>{{ note.title }}</strong><small>{{ noteExcerpt(note.content) || '暂无正文' }}</small></span>
+              <span class="dashboard-recent-chevron" aria-hidden="true">›</span>
+            </RouterLink>
+          </div>
+          <div v-else class="empty-state dashboard-compact-empty">
+            <b>让知识库从一张卡片开始</b><p>整理项目复盘、学习心得、生活经验或实用方法。</p>
+            <RouterLink class="text-link" :to="{ name: 'knowledge', query: { create: '1' } }">新建知识卡片 →</RouterLink>
+          </div>
+        </section>
+
+        <section class="content-panel dashboard-recent-resources">
+          <div class="section-heading"><div><span class="overline">QUICK RESOURCES</span><h3>常用资源</h3></div><RouterLink to="/resources" class="text-link">全部资源 →</RouterLink></div>
+          <div v-if="recentResources.length" class="dashboard-recent-list">
+            <RouterLink
+              v-for="resource in recentResources"
+              :key="resource.id"
+              :to="{ name: 'resources', query: { resourceId: resource.id } }"
+              class="dashboard-resource-row"
+            >
+              <span class="dashboard-recent-icon" aria-hidden="true">↗</span>
+              <span class="dashboard-recent-copy"><strong>{{ resource.title }}</strong><small>{{ resource.category || '自定义' }}</small></span>
+              <span class="dashboard-recent-chevron" aria-hidden="true">›</span>
+            </RouterLink>
+          </div>
+          <div v-else class="empty-state dashboard-compact-empty">还没有收藏资源。</div>
+        </section>
       </div>
-      <div v-else class="empty-state"><span>✦</span><b>暂时还没有记录</b><p>导入旧版工作区后，记录会显示在这里。</p></div>
     </section>
 
     <section class="migration-strip">
@@ -108,6 +165,26 @@ const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month:
 
 
 <style scoped>
+.welcome-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:16px}
+.welcome-actions .button{min-height:34px}
+.welcome-legacy-link{color:rgba(255,255,255,.82);font-size:10px;text-decoration:underline;text-underline-offset:3px}
+.dashboard-content-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);gap:14px;align-items:start}
+.dashboard-side-stack{display:grid;gap:14px;min-width:0}
+.dashboard-record-link{display:grid;grid-template-columns:65px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;color:inherit;text-decoration:none;border-bottom:1px solid #edf0ed}
+.dashboard-record-link:last-child{border-bottom:0}
+.dashboard-record-link:hover,.dashboard-recent-note:hover,.dashboard-resource-row:hover{background:#f8faf8;text-decoration:none}
+.dashboard-recent-list{display:grid}
+.dashboard-recent-note,.dashboard-resource-row{display:grid;grid-template-columns:30px minmax(0,1fr) 12px;align-items:center;gap:10px;width:100%;padding:11px 6px;border:0;border-bottom:1px solid #edf0ed;background:transparent;color:inherit;text-align:left;text-decoration:none}
+.dashboard-recent-note:last-child,.dashboard-resource-row:last-child{border-bottom:0}
+.dashboard-recent-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#edf4ef;color:#477454;font-size:15px}
+.dashboard-recent-copy{display:grid;gap:4px;min-width:0}
+.dashboard-recent-copy strong{overflow:hidden;color:#34443a;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.dashboard-recent-copy small{overflow:hidden;color:#839087;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.dashboard-recent-chevron{color:#99a49d;font-size:17px;text-align:right}
+.dashboard-compact-empty{padding:18px 10px;text-align:left}
+.dashboard-compact-empty p{margin:6px 0;color:#839087;font-size:10px;line-height:1.6}
+@media(max-width:900px){.dashboard-content-grid{grid-template-columns:1fr}.dashboard-side-stack{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.dashboard-side-stack{grid-template-columns:1fr}.welcome-actions{align-items:flex-start;flex-direction:column}.dashboard-record-link{grid-template-columns:56px minmax(0,1fr)}.dashboard-record-link .record-minutes{grid-column:2}}
 .dashboard-weekly-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .dashboard-weekly-strip article{display:grid;gap:5px;padding:14px 16px;border:1px solid #e5ebe6;border-radius:12px;background:#fff}
 .dashboard-weekly-strip span,.dashboard-weekly-strip small{font-size:10px;color:#829087}
