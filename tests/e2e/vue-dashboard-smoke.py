@@ -138,7 +138,7 @@ def main() -> None:
             record_detail = page.get_by_role("dialog", name="日常记录详情")
             expect(record_detail).to_be_visible()
             expect(record_detail).to_contain_text("E2E 首页生活记录")
-            record_detail.get_by_role("button", name="关闭").click()
+            record_detail.locator(".records-detail-actions .button-secondary").click()
             page.get_by_role("navigation", name="主导航").get_by_role("link", name="总览").click()
 
             # Create four notes. The dashboard displays the three most recently updated/created notes.
