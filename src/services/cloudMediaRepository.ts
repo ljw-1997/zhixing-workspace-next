@@ -624,7 +624,7 @@ export async function cleanupCloudMediaCandidates(
   );
   assertCleanupCoordinator(ownerId, revision);
 
-  const firstEntries = new Map(first.entries.map((entry) => [entry.path, entry]));
+  const firstEntries = new Map(first.entries.map((entry) => [entry.path, entry] as const));
   for (const candidate of candidates) {
     const normalized = normalizeOwnedStoragePath(ownerId, candidate?.path);
     if (!normalized || normalized !== candidate.path
@@ -638,7 +638,7 @@ export async function cleanupCloudMediaCandidates(
     second, ownerId, revision, request.localFingerprint, request.remoteFingerprint,
   );
   assertCleanupCoordinator(ownerId, revision);
-  const secondEntries = new Map(second.entries.map((entry) => [entry.path, entry]));
+  const secondEntries = new Map(second.entries.map((entry) => [entry.path, entry] as const));
   for (const candidate of candidates) {
     if (!sameCleanupCandidateSnapshot(candidate, secondEntries.get(candidate.path), Date.now())) {
       throw new Error('二次扫描发现所选附件已被引用、进入待核验队列或元数据发生变化。没有删除任何对象，请重新扫描。');
