@@ -81,3 +81,68 @@ test('JSON-only low-level service continues rejecting unresolved media reference
   assert.match(syncService, /indexeddb-media/);
   assert.match(syncService, /不会上传媒体二进制/);
 });
+
+
+test('automatic workspace push prepares media and only acknowledges reconciliation after CAS success', async () => {
+  const coordinator = await read('../src/services/workspaceSyncCoordinator.ts');
+  const automatic = coordinator.slice(
+    coordinator.indexOf('async function runAutomaticPush('),
+    coordinator.indexOf('function onWorkspaceFingerprintChanged('),
+  );
+  assert.match(automatic, /prepareWorkspaceMediaForCloud\(snapshot/);
+  assert.match(automatic, /pushWorkspaceWithRetry\(prepared\.state, expectedRevision\)/);
+  assert.ok(automatic.indexOf('pushWorkspaceWithRetry(prepared.state, expectedRevision)')
+    < automatic.indexOf('acknowledgePreparedWorkspaceMedia(prepared)'));
+  assert.match(automatic, /if \(result\.status === 'conflict'\)/);
+  assert.match(automatic, /store\.applyMediaReferenceRewrite\(prepared\.state, prepared\.originalFingerprint\)/);
+  assert.match(automatic, /acknowledgeLocalWorkspacePush\(result\.revision, result\.updatedAt, prepared\.fingerprint\)/);
+});
+
+test('automatic push is blocked until a non-empty cloud baseline is explicitly established', async () => {
+  const [coordinator, settings, policy] = await Promise.all([
+    read('../src/services/workspaceSyncCoordinator.ts'),
+    read('../src/views/SettingsView.vue'),
+    read('../src/domain/workspace/auto-sync-utils.mjs'),
+  ]);
+  assert.match(policy, /input\.remoteRevision > 0/);
+  assert.match(coordinator, /function enableAutomaticSync[\s\S]*state\.value\.remoteRevision < 1/);
+  assert.match(coordinator, /if \(remote\)[\s\S]*handleRemoteSnapshot/);
+  assert.match(coordinator, /acknowledgeLocalWorkspacePush/);
+  assert.match(settings, /首次迁移到空云端仍需手动确认/);
+});
+
+test('auto push uses debounce, bounded retry and pauses for edits, conflicts and external updates', async () => {
+  const [coordinator, policy] = await Promise.all([
+    read('../src/services/workspaceSyncCoordinator.ts'),
+    read('../src/domain/workspace/auto-sync-utils.mjs'),
+  ]);
+  const autoRun = coordinator.slice(
+    coordinator.indexOf('async function runAutomaticPush('),
+    coordinator.indexOf('function onWorkspaceFingerprintChanged('),
+  );
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_DEBOUNCE_MS/);
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_BASE_MS/);
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_MAX_MS/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_DEBOUNCE_MS = 850/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_RETRY_BASE_MS = 4_000/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_RETRY_MAX_MS = 5 \* 60 \* 1000/);
+  assert.match(coordinator, /hasActiveWorkspaceDraft\(\)/);
+  assert.match(autoRun, /isRetryableSyncError\(cause\)/);
+  assert.match(autoRun, /markRemoteWorkspaceConflict/);
+  assert.match(autoRun, /latestRevision !== expectedRevision/);
+  assert.match(autoRun, /durableRowAfterMedia\.fingerprint !== originalFingerprint/);
+  assert.match(autoRun, /durableRowBeforeCas\.fingerprint !== originalFingerprint/);
+  assert.ok(autoRun.indexOf('await getWorkspaceRow()') > autoRun.indexOf('prepareWorkspaceMediaForCloud(snapshot'));
+  assert.match(autoRun, /disableAutomaticSync/);
+});
+
+test('manual push and pull do not race an automatic push', async () => {
+  const [coordinator, settings] = await Promise.all([
+    read('../src/services/workspaceSyncCoordinator.ts'),
+    read('../src/views/SettingsView.vue'),
+  ]);
+  assert.match(coordinator, /export function beginManualWorkspaceSync\(\): boolean/);
+  assert.match(coordinator, /export function endManualWorkspaceSync\(\)/);
+  assert.match(settings, /if \(!beginManualWorkspaceSync\(\)\)/);
+  assert.match(settings, /finally \{[\s\S]*endManualWorkspaceSync\(\)/);
+});

@@ -56,13 +56,53 @@ test('polling and reconnect fallback remain read-only and bounded', () => {
   assert.match(coordinator, /visibilitychange/);
 });
 
-test('local changes are observed but never auto-pushed by the Vue watcher', () => {
-  const handler = coordinator.match(/function onWorkspaceFingerprintChanged[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(handler, /broadcastLocalChange/);
-  assert.doesNotMatch(handler, /pushWorkspaceWithRetry|pushWorkspaceWithRevision/);
-  assert.doesNotMatch(coordinator, /store\.applyRemote\(/);
-  assert.match(settings, /prepareWorkspaceMediaForCloud\(snapshot/);
-  assert.match(settings, /pushWorkspaceWithRetry\(prepared\.state, remoteRevision\.value\)/);
+test('local changes schedule media-aware automatic push only after a trusted remote baseline', () => {
+  const handler = coordinator.slice(
+    coordinator.indexOf('function onWorkspaceFingerprintChanged('),
+    coordinator.indexOf('function onExternalBroadcast('),
+  );
+  const policy = coordinator.slice(
+    coordinator.indexOf('function canStartAutomaticPush('),
+    coordinator.indexOf('function scheduleAutomaticPush('),
+  );
+  assert.ok(handler.includes('broadcastLocalChange'));
+  assert.ok(handler.includes('scheduleAutomaticPush()'));
+  assert.ok(handler.includes('autoSyncEnabled'));
+  assert.ok(policy.includes('canAutomaticallyPushWorkspace'));
+  assert.ok(coordinator.includes('remoteFingerprint === localNow'));
+  assert.ok(coordinator.includes('acknowledgeLocalWorkspacePush'));
+  assert.ok(coordinator.includes('pushWorkspaceWithRetry(prepared.state, expectedRevision)'));
+  assert.ok(coordinator.includes('prepareWorkspaceMediaForCloud(snapshot'));
+  assert.ok(!coordinator.includes('store.applyRemote('));
+});
+
+test('first upload remains manual and auto sync disables on remote or local conflicts', async () => {
+  const policy = await read('../src/domain/workspace/auto-sync-utils.mjs');
+  assert.ok(coordinator.includes('function enableAutomaticSync()'));
+  assert.ok(coordinator.includes('state.value.remoteRevision < 1'));
+  assert.ok(coordinator.includes('function markRemoteWorkspaceConflict('));
+  assert.ok(coordinator.includes('function markExternalChange('));
+  assert.ok(coordinator.includes('disableAutomaticSync()'));
+  assert.match(coordinator, /state\.value\.remoteRevision < 1/);
+  assert.match(policy, /input\.remoteRevision > 0/);
+  assert.match(policy, /input\.autoSyncEnabled === true/);
+});
+
+test('automatic and manual workspace pushes are single-flight and use the same media CAS pipeline', () => {
+  assert.ok(coordinator.includes('autoPushInFlight || manualWorkspaceSyncInProgress'));
+  assert.ok(coordinator.includes('beginManualWorkspaceSync'));
+  assert.ok(coordinator.includes('endManualWorkspaceSync'));
+  assert.ok(settings.includes('beginManualWorkspaceSync()'));
+  assert.ok(settings.includes('endManualWorkspaceSync()'));
+  assert.ok(settings.includes('acknowledgePreparedWorkspaceMedia(prepared)'));
+  assert.ok(coordinator.includes('acknowledgePreparedWorkspaceMedia(prepared)'));
+});
+
+test('automatic push acknowledges Realtime self-writes by exact revision and fingerprint', () => {
+  assert.ok(coordinator.includes('autoPushSnapshot = { expectedRevision, fingerprint: prepared.fingerprint }'));
+  assert.ok(coordinator.includes('revision === inFlight.expectedRevision + 1'));
+  assert.ok(coordinator.includes('remoteFingerprint === inFlight.fingerprint'));
+  assert.ok(coordinator.includes('acknowledgedFingerprint = inFlight.fingerprint'));
 });
 
 test('remote pulls migrate media with revision CAS before local fingerprint-CAS replacement', () => {
