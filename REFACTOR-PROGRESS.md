@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ 0b2a694e236614f8398ac451161f1ac6b134a2df`（PR #38 全局搜索验收合并后）
-本轮开始主线：`main @ a16ef9435ac8ef1452afc50850b4dc202df433a7`
-本轮完成批次：PR #38 全局搜索页面级 Chromium 验收（Run #165 / Run #167 success；合并后 Pages Run #168 build/deploy success）
+最近已完成主线基线：`main @ 73b396a0193bc13451597e107dc4fe742cff94d6`（PR #42 日常记录日历验收合并后）
+本轮开始主线：`main @ af87f18854b12bbae94c24fd7469c4fa0c5bfce7`
+本轮完成批次：PR #42 日常记录月历/日期/领域筛选 Chromium 验收（Run #180 success；合并后 Pages Run #181 待最终核验）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -236,6 +236,21 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 新增 `tests/e2e/vue-profile-preference-smoke.py`，接入 `.github/workflows/pages.yml`。浏览器验证 Workspace V5 默认称呼“朋友”、输入脏状态与保存按钮、首尾空格规范化、保存成功提示、首页欢迎标题和头像同步、30 字符输入限制、空白回退默认值，以及刷新后持久化。
 - 用例使用全新本地 IndexedDB profile；E2E build/preview 清空 Supabase URL / Publishable Key，并断言无 Supabase 外部请求。证明的是本地偏好事务和 UI 行为，不代表云端 Auth/RLS、云同步或跨设备偏好冲突已验收。
 - 本批未修改个人偏好业务实现、Workspace Schema、Supabase Auth/RLS/Bucket/Edge Function、生产数据或旧版 runtime；只增加浏览器验收与 CI 接入。
+
+## 14. 最近完成批次：日常记录月历、日期跳转与领域筛选验收
+
+**状态：代码已合并；合并后 Pages 发布状态待 Run #181 最终核验**
+
+- PR：[ #42 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/42)，已于 2026-12-11 合并；分支 `refactor/phase23-records-calendar-acceptance`。
+- PR head：`39b58d47f71726481ebeee9bd00c5bafef03f333`；合并提交 / 当前业务主线：`73b396a0193bc13451597e107dc4fe742cff94d6`。
+- PR GitHub Actions Run #180：success。TypeScript、单元/回归测试、旧版 Node/Chromium 回归、生产构建、Vue workspace smoke、日常记录日历 smoke、全局搜索 smoke、个人偏好 smoke、知识库 toolbar matrix 全部通过。
+- 合并后 Pages Run #181：正在执行；只有 build 与 deploy 都成功后才把本批标记为“已部署”。
+- 新增 `tests/e2e/vue-records-calendar-smoke.py` 并接入 `.github/workflows/pages.yml`；同步更新 `docs/MIGRATION-FUNCTION-PARITY.md`。
+- 浏览器测试在隔离的 UTC Chromium profile 中创建跨月/跨日、多领域记录，验证月历标记、日期选择器跳转、上/下月导航、领域过滤联动、累计记录数/时长、本月统计，以及刷新后 IndexedDB 数据持久化。
+- 测试 fixture 使用相对于浏览器当前日期动态生成的日期，并避免把“其他日期”固定为昨天，防止月初跨月导致本月汇总不稳定。
+- E2E bundle 构建时 Supabase URL / Publishable Key 为空；断言不产生 Supabase 请求。此次只补充本地浏览器验收和 CI，不修改业务逻辑、Workspace Schema、Supabase Auth/RLS/Bucket/Edge Function、生产用户数据、Storage 对象或旧版 runtime。
+- 真实云端 Auth/RLS、跨标签/双设备 CAS、断网恢复与 disposable Storage 清理验收仍未完成；不得将本地浏览器通过等同于云端/多设备验收。
+
 ## 13. 每次继续的执行门槛
 
 1. 先读本文件、功能矩阵、审查路线图和最新 main。
