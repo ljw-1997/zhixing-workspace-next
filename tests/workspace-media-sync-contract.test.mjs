@@ -34,7 +34,7 @@ test('media candidates are persisted before any bounded Storage upload begins', 
   assert.match(service, /removeMediaReconciliationReferences/);
 });
 
-test('manual push commits media-rewritten JSON only after revision CAS succeeds', () => {
+test('manual push clears media reconciliation markers only after remote revision CAS succeeds', () => {
   const handler = settings.match(/async function pushLocal\(\)[\s\S]*?\n\}/)?.[0] || '';
   assert.ok(handler.indexOf('prepareWorkspaceMediaForCloud') < handler.indexOf('pushWorkspaceWithRetry'));
   assert.match(handler, /pushWorkspaceWithRetry\(prepared\.state, remoteRevision\.value\)/);
@@ -44,15 +44,16 @@ test('manual push commits media-rewritten JSON only after revision CAS succeeds'
   assert.match(handler, /acknowledgePreparedWorkspaceMedia\(prepared\)/);
 });
 
-test('cloud pull clears uploaded-media reconciliation markers only after the CAS and revision are verified', () => {
-  const handler = settings.match(/async function pullRemote\\(\\)[\\s\\S]*?\\n\\}/)?.[0] || '';
-  assert.match(handler, /pushWorkspaceWithRetry\(prepared\.state, remote\.revision\)/);
-  assert.match(handler, /confirmedMeta\.revision !== restoreRevision/);
-  assert.match(handler, /acknowledgePreparedWorkspaceMedia\(prepared\)/);
+test('cloud pull clears media markers only after migration CAS and a confirming revision read', () => {
+  const handler = settings.match(/async function pullRemote\(\)[\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(handler.includes('pushWorkspaceWithRetry(prepared.state, remote.revision)'));
+  assert.ok(handler.indexOf('acknowledgePreparedWorkspaceMedia(prepared)')
+    > handler.indexOf('confirmedMeta.revision !== restoreRevision'));
 });
 
-test('media reconciliation acknowledgement clears only refs from the confirmed prepared snapshot', () => {
-  const acknowledgement = service.match(/export async function acknowledgePreparedWorkspaceMedia\\([\\s\\S]*?\\n\\}/)?.[0] || '';
+test('media reconciliation acknowledgement only removes exact refs from the prepared snapshot owner', () => {
+  const acknowledgement = service.match(/export async function acknowledgePreparedWorkspaceMedia\([\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(acknowledgement);
   assert.match(acknowledgement, /prepared\.uploadedReferences/);
   assert.match(acknowledgement, /getSignedInUser\(\)/);
   assert.match(acknowledgement, /parsed\.ownerId !== ownerId/);
@@ -68,7 +69,7 @@ test('local URI replacement uses a fingerprint CAS and creates a Recovery snapsh
   assert.doesNotMatch(handler, /clearKnowledgeUndoQueue|clearResourceUndoQueue|persistUndoQueue\(\[\]\)/);
 });
 
-test('legacy V21.2.10 automatic media sync remains available and unchanged as a compatibility route', () => {
+test('legacy V21.2.10 automatic media sync remains available as the compatibility route', () => {
   assert.match(legacy, /async function prepareStateForStorage/);
   assert.match(legacy, /commitPreparedMediaAfterCloudAck/);
   assert.match(legacy, /queuePreparedMediaForReconciliation/);
