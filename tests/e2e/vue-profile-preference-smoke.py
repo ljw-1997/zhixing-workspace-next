@@ -109,8 +109,9 @@ def main() -> None:
             # The browser field and save normalization both enforce the
             # documented 30-character limit.
             long_name = "名" * 35
-            name_input.fill(long_name)
             bounded_name = "名" * 30
+            name_input.fill("")
+            name_input.press_sequentially(long_name)
             expect(name_input).to_have_value(bounded_name)
             preferences.get_by_role("button", name="保存偏好").click()
             expect(settings.locator('.notice-panel[role="status"]')).to_contain_text(
