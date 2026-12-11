@@ -94,17 +94,22 @@ def main() -> None:
 
             title = "E2E 知识编辑器完整工具矩阵"
             category = "E2E 工具矩阵"
-            page.locator(".knowledge-page .page-intro button").click()
-            dialog = page.get_by_role("dialog", name="新增知识卡片")
-            expect(dialog).to_be_visible()
-            dialog.locator(".knowledge-edit-form input").nth(0).fill(title)
-            dialog.locator(".knowledge-edit-form input").nth(1).fill(category)
-            editor = dialog.locator('.knowledge-editor-surface[role="textbox"]')
-            blocks = dialog.locator('select[aria-label="段落样式"]')
-            fonts = dialog.locator('select[aria-label="字体"]')
-            sizes = dialog.locator('select[aria-label="字号"]')
-            colors = dialog.locator('select[aria-label="文字颜色"]')
-            highlights = dialog.locator('select[aria-label="文本高亮"]')
+
+            def open_new_editor():
+                page.locator(".knowledge-page .page-intro button").click()
+                new_dialog = page.get_by_role("dialog", name="新增知识卡片")
+                expect(new_dialog).to_be_visible()
+                new_dialog.locator(".knowledge-edit-form input").nth(0).fill(title)
+                new_dialog.locator(".knowledge-edit-form input").nth(1).fill(category)
+                new_editor = new_dialog.locator('.knowledge-editor-surface[role="textbox"]')
+                new_blocks = new_dialog.locator('select[aria-label="段落样式"]')
+                new_fonts = new_dialog.locator('select[aria-label="字体"]')
+                new_sizes = new_dialog.locator('select[aria-label="字号"]')
+                new_colors = new_dialog.locator('select[aria-label="文字颜色"]')
+                new_highlights = new_dialog.locator('select[aria-label="文本高亮"]')
+                return new_dialog, new_editor, new_blocks, new_fonts, new_sizes, new_colors, new_highlights
+
+            dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
 
             # Six inline marks: bold, italic, underline, strike, superscript, subscript.
             mark_cases = [
@@ -139,11 +144,17 @@ def main() -> None:
                 ("blockquote", "blockquote", "引用"),
                 ("codeBlock", "pre", "代码段"),
             ]
+            # Each block style gets a fresh Tiptap instance. Replacing text in a
+            # code block or blockquote does not reset its schema ancestry.
+            dialog.get_by_role("button", name="取消").click()
+            dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
             for value, tag, label in block_cases:
                 reset_selection(editor)
                 blocks.select_option(value)
                 expect(editor.locator(tag).filter(has_text="Alpha").first).to_contain_text("Alpha")
                 completed.append(f"block:{label}")
+                dialog.get_by_role("button", name="取消").click()
+                dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
 
             # Every font family and size offered by V21.2.10 remains selectable.
             font_families = [
@@ -204,6 +215,20 @@ def main() -> None:
                 dialog.get_by_role("button", name=label).click()
                 assert_html(editor, f"text-align: {value}", f"alignment {value}")
                 completed.append(f"alignment:{value}")
+
+            # Legacy parity: alignment must survive conversion into a list.
+            reset_selection(editor)
+            dialog.get_by_role("button", name="居中").click()
+            dialog.get_by_role("button", name="项目符号列表").click()
+            expect(editor.locator("ul li")).to_contain_text("Alpha")
+            ul_style = (editor.locator("ul").first.get_attribute("style") or "").lower()
+            li_style = (editor.locator("ul li").first.get_attribute("style") or "").lower()
+            assert "text-align: center" in ul_style, f"list container lost alignment: {ul_style}"
+            assert "text-align: center" in li_style, f"list item lost alignment: {li_style}"
+
+            # Start standalone indent/list operations from a clean paragraph.
+            dialog.get_by_role("button", name="取消").click()
+            dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
 
             # Indent and outdent are bounded, reversible operations.
             reset_selection(editor)
@@ -357,7 +382,7 @@ def main() -> None:
             with open(downloaded.path(), "rb") as downloaded_file:
                 assert downloaded_file.read() == attachment_bytes
 
-            assert len(completed) == 56, f"Expected 56 legacy operations, completed {len(completed)}: {completed}"
+            assert len(completed) == 58, f"Expected 56 legacy operations plus undo/redo checks, completed {len(completed)}: {completed}"
             assert not page_errors, f"Uncaught browser errors: {page_errors}"
             assert not external_requests, f"E2E unexpectedly contacted Supabase: {external_requests}"
             print(
