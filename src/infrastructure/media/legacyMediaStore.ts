@@ -1,10 +1,12 @@
 /**
- * Typed boundary for the V21.2.10 IndexedDB media store.
+ * Stable TypeScript boundary for the shared local media repository.
  *
- * The implementation intentionally reuses the existing database (name and
- * schema version) so the old workbench and the Vue app never open competing
- * IndexedDB schemas or copy attachment blobs into a second database.
+ * The implementation is now a first-party ESM module. It intentionally keeps
+ * the V21.2.10 IndexedDB database name, version and object-store schema so
+ * existing local attachment references and blobs remain readable.
  */
+import mediaStore from './mediaStore.mjs';
+
 export interface LocalMediaRecord {
   reference: string;
   name: string;
@@ -28,28 +30,29 @@ export interface LocalMediaDeduplicatedResult {
   reusedCount: number;
 }
 
-export interface LegacyMediaStoreApi {
+export interface LocalMediaStoreApi {
   isReference(value: string): boolean;
   put(blob: Blob, metadata?: { name?: string; mime?: string; type?: string }): Promise<string>;
-  putManyDeduplicated?(items: LocalMediaUploadItem[]): Promise<LocalMediaDeduplicatedResult>;
+  putMany(items: LocalMediaUploadItem[]): Promise<string[]>;
+  putManyDeduplicated(items: LocalMediaUploadItem[]): Promise<LocalMediaDeduplicatedResult>;
+  get(reference: string): Promise<unknown>;
   getBlob(reference: string): Promise<Blob>;
   getObjectUrl(reference: string): Promise<string>;
   deleteMany(references: string[]): Promise<number>;
-  deleteManyIf?(references: string[], shouldDelete: (reference: string, record: { lastReferencedAt?: number }) => boolean): Promise<number>;
+  deleteManyIf(references: string[], shouldDelete: (reference: string, record: { lastReferencedAt?: number }) => boolean): Promise<number>;
   list(): Promise<LocalMediaRecord[]>;
+  getMany(references: string[]): Promise<Array<{ reference: string; blob: Blob; name: string; type: string; size: number }>>;
   estimate(): Promise<StorageEstimate | null>;
-  requestPersistence?(): Promise<boolean>;
+  requestPersistence(): Promise<boolean>;
 }
 
 export function isLocalMediaStoreAvailable(): boolean {
-  return typeof window !== 'undefined'
-    && Boolean(window.EmbeddedMediaStore)
-    && typeof window.EmbeddedMediaStore?.list === 'function';
+  return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
 }
 
-export function getLocalMediaStore(): LegacyMediaStoreApi {
+export function getLocalMediaStore(): LocalMediaStoreApi {
   if (!isLocalMediaStoreAvailable()) {
-    throw new Error('本地附件存储尚未加载。请刷新页面后重试，或检查旧版媒体存储脚本是否正常加载。');
+    throw new Error('当前浏览器不支持 IndexedDB，无法读取离线附件。请更新浏览器或使用云端附件存储。');
   }
-  return window.EmbeddedMediaStore as LegacyMediaStoreApi;
+  return mediaStore;
 }
