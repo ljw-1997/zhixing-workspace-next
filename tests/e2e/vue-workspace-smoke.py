@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Browser smoke test for the Vue workspace using an isolated local profile."""
 import binascii
+import json
 import os
 import struct
 import time
@@ -398,11 +399,91 @@ def main() -> None:
                 timeout=10000,
             )
             expect(restored_media_editor.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
+            restored_knowledge_detail.locator(".knowledge-detail-actions .button-secondary").click()
+
+            # JSON backup is a structure-only V5 export. Verify the downloaded payload,
+            # reject malformed JSON without mutating the current workspace, and round-trip
+            # a valid backup while preserving references to the already-local media blobs.
+            navigation.get_by_role("link", name="设置与数据").click()
+            settings_page = page.locator(".settings-page")
+            expect(settings_page).to_be_visible()
+            workspace_panel = settings_page.locator(".panel").filter(has_text="本地工作区")
+            profile_input = workspace_panel.locator('input[autocomplete="nickname"]')
+            original_profile_name = profile_input.input_value()
+            json_file_input = workspace_panel.locator('input[type="file"]')
+
+            with page.expect_download(timeout=10000) as json_download_info:
+                settings_page.get_by_role("button", name="导出 JSON 备份").click()
+            json_download = json_download_info.value
+            assert json_download.suggested_filename.endswith(".json")
+            with open(json_download.path(), "r", encoding="utf-8") as exported_file:
+                json_backup = json.load(exported_file)
+
+            assert json_backup["app"] == "zhixing-workspace"
+            assert json_backup["version"] == 5
+            assert json_backup["state"]["version"] == 5
+            exported_note = next(
+                note for note in json_backup["state"]["notes"]
+                if note["title"] == edited_knowledge_title
+            )
+            exported_note_html = exported_note["content"]
+            assert "indexeddb-media://" in exported_note_html
+            assert "e2e-knowledge-image.png" in exported_note_html
+            assert "e2e-knowledge-attachment.txt" in exported_note_html
+            assert "media" not in json_backup, "JSON must not claim to contain media binary payloads."
+
+            # Invalid JSON is rejected before the existing workspace is replaced.
+            page.once("dialog", lambda dialog: dialog.accept())
+            json_file_input.set_input_files({
+                "name": "e2e-invalid-backup.json",
+                "mimeType": "application/json",
+                "buffer": b"{ this is not valid JSON",
+            })
+            expect(settings_page.locator('.error-panel[role="alert"]')).to_contain_text(
+                "备份文件不是有效的 JSON", timeout=10000
+            )
+            expect(profile_input).to_have_value(original_profile_name)
+
+            # Change one harmless preference in the downloaded backup so the test
+            # proves the import actually applied the file rather than retaining current memory.
+            json_backup["state"]["profileName"] = "E2E JSON 恢复称呼"
+            valid_backup_bytes = json.dumps(json_backup, ensure_ascii=False).encode("utf-8")
+            page.once("dialog", lambda dialog: dialog.accept())
+            json_file_input.set_input_files({
+                "name": "e2e-valid-backup.json",
+                "mimeType": "application/json",
+                "buffer": valid_backup_bytes,
+            })
+            expect(settings_page.locator('.notice-panel[role="status"]')).to_contain_text(
+                "JSON 数据已导入并通过 Schema v5 校验", timeout=10000
+            )
+            expect(profile_input).to_have_value("E2E JSON 恢复称呼")
+
+            # A reload must read the imported V5 snapshot, and existing media refs
+            # must still resolve from this same local IndexedDB media repository.
+            page.reload(wait_until="networkidle")
+            settings_page = page.locator(".settings-page")
+            workspace_panel = settings_page.locator(".panel").filter(has_text="本地工作区")
+            expect(workspace_panel.locator('input[autocomplete="nickname"]')).to_have_value(
+                "E2E JSON 恢复称呼", timeout=10000
+            )
+            navigation.get_by_role("link", name="知识库").click()
+            imported_knowledge_card = page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+            expect(imported_knowledge_card).to_be_visible(timeout=10000)
+            imported_knowledge_card.locator(".knowledge-card-open").click()
+            imported_knowledge_detail = page.get_by_role("dialog", name="知识卡片详情")
+            imported_media_editor = imported_knowledge_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+            expect(imported_media_editor.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+            page.wait_for_function(
+                "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                timeout=10000,
+            )
+            expect(imported_media_editor.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
 
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger, resources, knowledge rich-text, local IndexedDB image/attachment upload, reload/download, and delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger, resources, knowledge rich-text/local IndexedDB media, JSON V5 export/import, malformed-backup rejection, reload, and delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()

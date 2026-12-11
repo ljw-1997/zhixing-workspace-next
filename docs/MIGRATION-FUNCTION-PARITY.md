@@ -20,7 +20,7 @@
 | 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs` | 待完成 |
 | 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` | 待完成 |
 | 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化 | Dexie/IndexedDB、`mediaStore.mjs`、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` | 待完成 |
-| JSON 备份 | 导出/导入结构化工作区 | `SettingsView.vue`、workspace backup services | `workspace-backup-utils.test.mjs`、backup store contract | 待完成 |
+| JSON 备份 | 导出/导入结构化工作区（不包含媒体二进制） | `SettingsView.vue`、`workspaceMigration.ts` | 领域/Store 合同 + Vue Chromium 下载、V5 导入、损坏文件拒绝及刷新恢复 | 浏览器验收通过；附件二进制归档由 ZIP 承担 |
 | 完整 ZIP | 附件收集、manifest、CRC32、边界校验、恢复及媒体复用 | `workspaceZipBackupService`、ZIP archive services | `backup-archive-module.test.mjs`、`legacy-backup-archive.test.mjs`、相关合同测试 | 待完成 |
 | 数据恢复 | 损坏数据保护、快照导出、Recovery snapshot、完整恢复、重置 | `RecoveryRequiredView.vue`、Workspace store、Settings | `recovery-mode-ui.test.mjs`、`workspace-reset.test.mjs` | 待完成 |
 | Supabase 认证 | 配置、注册、登录、退出、密码找回/更新 | `SettingsView.vue`、Supabase Auth service | `auth-capacity-contract.test.mjs` | 真实邮件/会话待验收 |
@@ -72,9 +72,9 @@
 
 ## 浏览器自动化覆盖状态补充
 
-PR #27 及后续 PR #28 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，覆盖日常记录创建/编辑/删除撤销与 IndexedDB 留存、记账人创建及支出录入、资源收藏新增/编辑/URL 校验/重复拦截/筛选/撤销，以及知识卡片正文新增、加粗格式、分类与全文搜索、编辑、刷新持久化和删除撤销。PR #29 进一步覆盖未登录模式的本地图片/文本附件写入 IndexedDB、SVG 图片输入拒绝、刷新后图片解码、附件下载，以及卡片删除撤销后的媒体引用恢复。GitHub Actions 同时运行既有的 V21.2.10 浏览器回归，明确区分“旧版行为基线”和“Vue 新应用回归”。
+PR #27 至 PR #29 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，覆盖日常记录创建/编辑/删除撤销与 IndexedDB 留存、记账人创建及支出录入、资源收藏新增/编辑/URL 校验/重复拦截/筛选/撤销，以及知识卡片富文本新增/编辑/搜索/持久化/删除撤销。PR #30 继续覆盖结构化 JSON 备份下载、Schema V5 有效包导入、损坏 JSON 拒绝且原工作区不变、刷新后恢复，并确认 JSON 中的本地媒体引用可继续解析。PR #29 还覆盖未登录模式的本地图片/文本附件写入 IndexedDB、SVG 图片输入拒绝、刷新后图片解码、附件下载，以及卡片删除撤销后的媒体引用恢复。GitHub Actions 同时运行既有的 V21.2.10 浏览器回归，明确区分“旧版行为基线”和“Vue 新应用回归”。
 
-知识库浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。记账模板与统计、完整富文本工具矩阵、JSON/ZIP、恢复和多设备同步仍需逐项补充；真实 Supabase 用户隔离及两设备网络竞态仍需使用专用测试账号验收。
+知识库浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 浏览器测试不覆盖媒体二进制；完整 ZIP 的浏览器导出/恢复仍待验收。记账模板与统计、完整富文本工具矩阵、恢复和多设备同步仍需逐项补充；真实 Supabase 用户隔离及两设备网络竞态仍需使用专用测试账号验收。
 
 
 ## 立即永久删除行为已补回
