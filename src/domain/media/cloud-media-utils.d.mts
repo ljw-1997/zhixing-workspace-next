@@ -30,7 +30,6 @@ export interface CloudMediaInventoryEntry {
   reviewAsUnused: boolean;
   pendingCleanup?: boolean;
   pendingReconciliation?: boolean;
-  unreferencedSince?: string | null;
 }
 
 export function summarizeCloudMediaInventory(input: {
@@ -47,19 +46,15 @@ export function summarizeCloudMediaInventory(input: {
   reviewAsUnusedBytes: number;
 };
 
-export const CLOUD_MEDIA_CLEANUP_GRACE_MS: 86400000;
 export const MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE: 100;
 
 export function isEligibleCloudMediaCleanupCandidate(
   entry: Partial<CloudMediaInventoryEntry> | null | undefined,
-  now?: number,
-  graceMs?: number,
 ): boolean;
 
 export function selectCloudMediaCleanupBatch(
   entries: CloudMediaInventoryEntry[],
-  now?: number,
-): Array<Pick<CloudMediaInventoryEntry, 'path' | 'size' | 'createdAt' | 'updatedAt'> & { unreferencedSince: string }>; 
+): Array<Pick<CloudMediaInventoryEntry, 'path' | 'size' | 'createdAt' | 'updatedAt'>>;
 
 export function isSameCloudMediaCleanupCandidate(
   left: Partial<CloudMediaInventoryEntry> | null | undefined,
@@ -73,30 +68,3 @@ export function removeVerifiedLegacyCleanupQueuePaths(
   ownerId: string,
   verifiedAbsentPaths: string[],
 ): { removed: number; remaining: number };
-
-export const MAX_CLOUD_MEDIA_CLEANUP_GRACE_LEDGER_ENTRIES: 10000;
-
-export interface CloudMediaObservedInventoryEntry extends Omit<
-  CloudMediaInventoryEntry,
-  'pendingCleanup' | 'pendingReconciliation' | 'unreferencedSince'
-> {
-  pendingCleanup: boolean;
-  pendingReconciliation: boolean;
-  unreferencedSince: string | null;
-}
-
-export function reconcileCloudMediaCleanupGraceLedger(
-  entries: CloudMediaInventoryEntry[],
-  previousLedger: string | null,
-  context: {
-    ownerId: string;
-    remoteRevision: number;
-    localFingerprint: string;
-    remoteFingerprint: string;
-  },
-  now?: number,
-): {
-  entries: CloudMediaObservedInventoryEntry[];
-  ledger: string;
-  changed: boolean;
-};

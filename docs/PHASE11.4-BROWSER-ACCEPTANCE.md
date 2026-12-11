@@ -20,25 +20,21 @@ This runbook describes the first real-browser acceptance of the Vue manual cloud
 2. Record the Auth user UUID locally for matching the Storage folder. Do not commit it to the repository.
 3. Establish a clean remote workspace baseline for this test account. Read the cloud version and manually push the disposable test workspace if it has no remote row yet. Confirm the sync coordinator is connected and local/remote workspace fingerprints match.
 4. Create exactly one uniquely named, disposable media object under the test user's own UUID folder using the normal authenticated upload path. Make sure the object has no remaining live reference in the local or remote workspace, Recovery snapshots, undo queues, active editor, cross-tab leases, or media-reconciliation queue. Do not delete the Storage object while detaching its reference.
-5. Open **Settings & Data → Cloud media inventory and cleanup** and run a complete scan. Confirm the report belongs to the disposable user, the local and remote fingerprints match, and there are no scan issues. This first complete scan establishes the local 24-hour unreferenced-observation window.
+5. Open **Settings & Data → Cloud media inventory and cleanup** and run a complete scan. Confirm the report belongs to the disposable user, the local and remote fingerprints match, and there are no scan issues. The object should now appear in the manual-review candidate count without any elapsed-time wait.
 
 If the app's normal upload/edit flow cannot leave a test object in Storage without a live reference, stop and record that limitation. Do not work around it with privileged credentials.
 
-## Respect the two independent 24-hour protections
+## Immediate eligibility and pre-delete checks
 
-The candidate must satisfy both:
-- The Storage object's `created_at` and `updated_at` metadata must be at least 24 hours old and unchanged.
-- The browser-local unreferenced-observation ledger must have observed the object as unreferenced for at least 24 hours under the same verified workspace baseline.
+There is no 24-hour retention period for either Storage metadata age or the duration of unreferenced observation. The object's `created_at` and `updated_at` timestamps must still be present and parseable, and their exact values must remain unchanged across the inventory shown to the user and the two complete scans performed by the cleanup service.
 
-Keep the same browser profile and do not clear site data, localStorage, or the app's browser storage between the first scan and the final scan. Keep the same test account signed in. Do not change the local or remote workspace during this interval. A changed workspace revision/fingerprint, Storage metadata, queue state, or reference state must restart or invalidate eligibility.
-
-After at least 24 hours, run another complete scan. Proceed only when the report is still complete, local and remote fingerprints still match, the remote revision is unchanged, and the candidate list contains exactly the intended fixture object.
+Keep the same test account signed in and do not change the local or remote workspace while testing. Any changed workspace revision/fingerprint, Storage metadata, reference state or queue state must cause the cleanup request to stop. A first complete scan makes the candidate available for explicit review; it does not itself delete anything.
 
 ## Execute the one-object deletion test
 
 1. Verify the displayed object path is inside the disposable user's UUID folder and matches the unique fixture name.
-2. Verify no other candidate is selected for the batch. The UI must show no more than one object for this first live deletion.
-3. Click **Review and clean this batch** and read the confirmation carefully. Cancel if the path, account, count, or size is unexpected.
+2. Verify no other candidate is included in the batch. For this first live deletion, select a batch containing exactly one object.
+3. Click **复核并清理本批附件** and read the confirmation carefully. Cancel if the path, account, count, or size is unexpected.
 4. Confirm the UI reports final Storage absence for the test object. A Storage API success response alone is not sufficient.
 5. If the object originated in the V21.2.10 pending-GC queue, verify that only the exact path proven absent is removed from that disposable user's queue. Any other, malformed, foreign, or unresolved queue entry must remain.
 6. Re-scan and verify the test object remains absent.
@@ -52,7 +48,7 @@ Record these checks without deleting anything:
 - An incomplete Storage/reference scan disables cleanup.
 - A local/remote fingerprint mismatch or changed remote revision blocks cleanup.
 - A new live reference or a newer media-reconciliation entry removes the object from eligibility.
-- Changed or invalid Storage timestamps, a reset grace ledger, or loss of localStorage access fails closed.
+- Missing or invalid Storage timestamps, changed object size/timestamps between scans, or loss of the current workspace baseline blocks cleanup.
 - An ambiguous network error after a delete request prompts a re-scan and is not treated as proof of success.
 
 Do not manufacture production state to force these conditions. Use only disposable test data.
