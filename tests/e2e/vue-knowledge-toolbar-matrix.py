@@ -52,7 +52,14 @@ def html(editor) -> str:
 
 def assert_html(editor, fragment: str, label: str) -> None:
     actual = html(editor).lower()
-    assert fragment.lower() in actual, f"{label}: expected {fragment!r} in {actual!r}"
+    expected = fragment.lower()
+    if len(expected) == 7 and expected.startswith("#"):
+        try:
+            red, green, blue = (int(expected[index:index + 2], 16) for index in (1, 3, 5))
+            expected = f"rgb({red}, {green}, {blue})"
+        except ValueError:
+            pass
+    assert expected in actual, f"{label}: expected {fragment!r} (normalized: {expected!r}) in {actual!r}"
 
 
 def main() -> None:
