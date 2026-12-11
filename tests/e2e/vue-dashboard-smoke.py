@@ -143,15 +143,16 @@ def main() -> None:
 
             # Create four notes. The dashboard displays the three most recently updated/created notes.
             navigation = page.get_by_role("navigation", name="主导航")
-            navigation.get_by_role("link", name="知识库").click()
             note_titles = [
                 "E2E 首页知识卡片-一",
                 "E2E 首页知识卡片-二",
                 "E2E 首页知识卡片-三",
                 "E2E 首页知识卡片-四",
             ]
-            for index, title in enumerate(note_titles):
-                create_note(page, title, f"{title} 的正文摘要，用于验证首页最近沉淀和卡片跳转。", quick_create=(index == 0))
+            create_note(page, note_titles[0], f"{note_titles[0]} 的正文摘要，用于验证首页最近沉淀和卡片跳转。", quick_create=True)
+            navigation.get_by_role("link", name="知识库").click()
+            for title in note_titles[1:]:
+                create_note(page, title, f"{title} 的正文摘要，用于验证首页最近沉淀和卡片跳转。")
 
             navigation.get_by_role("link", name="总览").click()
             note_rows = page.locator(".dashboard-recent-note")
