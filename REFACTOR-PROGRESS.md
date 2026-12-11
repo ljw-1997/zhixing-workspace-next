@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`（PR #34 文档归档合并后）
+最近已完成主线基线：`main @ b39da883b3e85aede1a00351fd22799344a56969`（PR #35 记账浏览器验收合并后）
 本轮开始主线：`main @ cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`
-本轮批次分支：`refactor/phase19-ledger-template-analytics-browser`
+本轮完成批次：PR #35 记账模板复用与统计视图 Chromium 验收
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -47,7 +47,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 3. 之前工程师已完成的主要工程阶段
 
-这一节汇总 PR #1–#34 的已合并工作；本轮记账浏览器验收另见当前批次记录。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
+这一节汇总 PR #1–#35 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
 
 | PR | 已完成工作 |
 |---|---|
@@ -85,6 +85,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | [#32](https://github.com/ljw-1997/zhixing-workspace-next/pull/32) | 建立根目录进度文件并记录 PR #31/CI/Pages 完成状态；本轮将其升级为全项目总进度台账。 |
 | [#33](https://github.com/ljw-1997/zhixing-workspace-next/pull/33) | 为已迁入 Vue 的 Recovery mode 增加隔离 Chromium 端到端验收：损坏快照下载、下载前禁用空白重置、无效 JSON/ZIP fail-closed、有效 JSON/ZIP 恢复、附件刷新后下载；同时补全项目级总进度交接文档。 |
 | [#34](https://github.com/ljw-1997/zhixing-workspace-next/pull/34) | 文档专用 PR：将 PR #33 的 Recovery mode 验收、CI #137 和 Pages #138 最终结果写入总进度文件，并核实主线基线。 |
+| [#35](https://github.com/ljw-1997/zhixing-workspace-next/pull/35) | 为记账模块增加 Vue Chromium 端到端验收：事项模板复用/默认类别、模板编辑删除与交易历史快照、双记账人分布、收入支出结余、类别/人员统计、时间与类型筛选及刷新持久化。 |
 
 ### 3.1 关键历史阶段说明
 
@@ -92,7 +93,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - **Phase 8–9：媒体生命周期和同步协调。** 媒体引用图覆盖当前工作区、远端工作区、Recovery、Undo、编辑器草稿、跨标签租约和旧版队列；同步协调器管理 Realtime、轮询、外部更新和 revision CAS。
 - **Phase 10–11：私有媒体传输、同步与安全清理。** 统一 Storage transport，媒体感知推送/恢复，持久核验队列、故障注入、RLS 只读检查、Auth/容量、手动清理、工作区重置和媒体回收。
 - **Phase 12 以后 / PR #20–#26：旧能力迁入 Vue。** 本地媒体、ZIP32、云媒体清理意图、本地回收、冲突解决、编辑器格式及损坏工作区 Recovery mode。
-- **PR #27–#34：功能回归、浏览器验收基础设施和整体进度交接。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
+- **PR #27–#35：功能回归、浏览器验收基础设施和整体进度交接。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
 
 ## 4. 各业务域总体状态（实现与验收分开记录）
 
@@ -100,7 +101,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 |---|---|---|---|
 | 总览/导航 | 已迁移 | 构建、路由/领域测试 | 主要模块入口和关键数据统计仍可加浏览器 smoke |
 | 日常记录 | 已迁移 | CRUD/撤销合同与 Chromium 创建、编辑、撤销、刷新留存 | 更完整的过滤、边界值和跨标签冲突浏览器验收 |
-| 记账 | 已迁移完整 CRUD；人员、类别、事项模板及统计视图在代码/领域层存在 | Node/合同测试；本轮 Vue Chromium 补充模板默认类别复用、模板改名/删除后的交易快照、收入/支出/结余、类别/人员分布、月/近三个月/全部时间、类型/人员筛选及刷新留存 | 本地浏览器验收以 PR #35 CI 为准；真实多设备/Auth 与账目数据迁移演练仍待专用环境 |
+| 记账 | 已迁移完整 CRUD；人员、类别、事项模板及统计视图在代码/领域层存在 | Node/合同测试 + PR #35 Vue Chromium：模板默认类别复用、改名/删除后的交易快照、收入/支出/结余、类别/人员分布、月/近三个月/全部时间、类型/人员筛选和刷新持久化均通过 | 本地浏览器验收已通过；真实多设备/Auth 与账目数据迁移演练仍待专用环境 |
 | 资源收藏 | 已迁移 | 新增/编辑/URL 规范化去重/分类标签/筛选/删除撤销浏览器验收 | 更多键盘、分页/空状态和跨标签边界 |
 | 知识库 | 已迁移；Tiptap 保留旧格式词汇，支持本地/云端媒体引用 | 卡片新增/编辑/搜索/持久化/撤销；本地图片/附件与下载 smoke | 完整 toolbar 矩阵逐按钮 E2E（标题、颜色、高亮、对齐、缩进、列表、链接、表格、代码块、撤销重做）；云端真实账号测试 |
 | 全局搜索 | 已迁移 | workspace-search Node 测试 | Vue 页面级跨模块搜索浏览器验收 |
@@ -135,7 +136,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 此前只读审查没有读取 Workspace JSONB 的个人业务内容，也没有执行 DDL/DML、Auth 设置更改、RLS 变更、Bucket 操作或上传/删除附件。后续继续保持此边界。
 
-## 6. 最近完成批次：Recovery mode 浏览器验收与整体进度归档
+## 6. 前一完成批次：Recovery mode 浏览器验收与整体进度归档
 
 **状态：已完成**
 
@@ -159,41 +160,46 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 7. 本轮最终主线与发布状态
 
-- PR #33 合并后业务基线：`e52dd9076a024a4fe041d9a457c89cf2196054be`；PR #34 文档归档合并后最新主线基线：`cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`。
-- PR #33 head：`6b5481412f496c17b6cb234d9ba4b7641cad2abf`；PR #33 merged commit：`e52dd9076a024a4fe041d9a457c89cf2196054be`。
-- PR #33 CI #137：success，包含 typecheck、unit/contracts、旧版 Node regression、生产构建、旧版 Chromium、隔离 Vue E2E bundle/preview 和 Recovery mode Vue Chromium smoke。
-- PR #33 合并后 Pages #138：build success、deploy success。
-- PR #31 完整 ZIP 浏览器验收：CI #133 success，Pages #134 build/deploy success。
-- PR #32 总进度首次建档：CI #135 success，Pages #136 success。
-- PR #28–#34 与更早 PR #1–#27 均已合并 main；当前 `main` HEAD 已核实等于 `cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`。PR #34 CI #139 和合并后 Pages #140 均成功。
+- 本轮开始 `main`：`cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`（PR #34 文档归档合并后）。
+- PR #35 功能分支 head：`cfe5b705baead8da00a3fe96e479903d19286955`；合并提交 / 最新 `main` HEAD：`b39da883b3e85aede1a00351fd22799344a56969`。
+- PR #35 CI #141：success；通过 typecheck、unit/contracts、旧版 Node/Chromium、生产构建、隔离 Vue E2E bundle/preview 和 Vue Chromium smoke。
+- Vue Chromium 最终日志标记：
+  `PASS: Vue daily records, ledger template reuse/rename/delete snapshots, income/expense analytics and bookkeeper/date/type filters, resources, knowledge local media, JSON V5 and full ZIP recovery, Recovery mode, reload, and delete-undo browser acceptance.`
+- PR #35 合并后 Pages #142：build success、deploy success。
+- PR #34 CI #139 和合并后 Pages #140：success。
+- PR #33 CI #137 和合并后 Pages #138：success。
+- PR #28–#35 与更早 PR #1–#27 均已合并 main；当前 `main` HEAD 已核实等于 `b39da883b3e85aede1a00351fd22799344a56969`。
 
-## 8. 当前批次：记账模板复用与统计视图 Chromium 验收
+## 8. 最近完成批次：记账模板复用与统计视图 Chromium 验收
 
-状态：测试与文档已加入独立分支，PR / CI 待创建。
-分支：`refactor/phase19-ledger-template-analytics-browser`
-分支基线：`cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`
+**状态：已完成**
 
-本批只覆盖 Vue 记账模块的本地浏览器闭环，不改业务实现：
-- 创建两名记账人、自定义支出类别和绑定该类别的事项模板。
-- 录入模板同名事项时，验证默认类别自动应用，而不是继续沿用默认第一类别。
-- 编辑及删除事项模板后，验证既有交易仍保存原始事项名称和类别名称快照。
-- 创建收入、不同记账人支出和四个月前历史支出，验证收入/支出/结余、类别分布、人员贡献、近六个月趋势。
-- 验证本月、近三个月、全部时间，以及收入/支出和记账人筛选的汇总与明细一致。
-- 刷新后验证交易、历史快照、模板删除和统计数据仍保持。
-- 更新迁移矩阵、回归 README 和总进度文件。
+- PR：[ #35 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/35)，已于 2026-12-11 合并。
+- PR head：`cfe5b705baead8da00a3fe96e479903d19286955`。
+- 合并提交：`b39da883b3e85aede1a00351fd22799344a56969`；合并后已核实 `main` HEAD 与之相同。
+- PR CI #141：全部通过；Vue Chromium smoke 包含本批专用 PASS marker。
+- 合并后 Pages #142：build 和 deploy 均成功。
+- 更新文件：`tests/e2e/vue-workspace-smoke.py`、`docs/MIGRATION-FUNCTION-PARITY.md`、`legacy-tests/README.md`、`REFACTOR-PROGRESS.md`。
 
-安全边界：E2E bundle 构建清空 Supabase URL / publishable key，只使用本地 IndexedDB；不连接真实 Auth，不访问生产 Workspace，不执行云端同步/Storage 操作，不修改业务代码、Schema、RLS 或 Bucket。
+本批浏览器验收：
+- 创建两名记账人、自定义支出类别与事项模板；录入模板同名事项后自动选中模板指定类别。
+- 重命名并删除事项模板后，既有交易仍保留原事项名称与类别名称快照，历史数据不被目录修改回写。
+- 创建收入、不同记账人的支出与四个月前历史支出；核验收入、支出、结余，类别分布、人员贡献和六个月趋势。
+- 核验本月、近三个月、全部时间范围，以及收入/支出、记账人筛选下的汇总数值和明细。
+- 刷新页面后核验交易、历史快照、模板删除状态和当前月份统计仍被保留。
 
-## 9. 下一阶段候选顺序（完成本批之后）
+安全边界：E2E bundle 构建时清空 Supabase URL / publishable key；本批只访问本地 IndexedDB，不连接真实 Supabase Auth、不访问生产 Workspace、不执行云端同步/Storage 操作，不修改业务实现、Schema、RLS 或 Bucket。真实云同步、跨设备账目冲突和 Auth 用户隔离仍需专用测试账号验收。
 
-2. 知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
-3. 全局搜索、个人偏好和其它页面交互覆盖。
-4. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
-5. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
-6. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
-7. 旧版 runtime retirement：只有全部业务和真实环境放行条件满足后才开始，保留数据适配器直至过渡结束。
+## 9. 下一阶段候选顺序（下一轮单批选择）
 
-## 9. 每次继续的执行门槛
+1. 知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
+2. 全局搜索、个人偏好和其它页面交互覆盖。
+3. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
+4. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
+5. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
+6. 旧版 runtime retirement：只有全部业务和真实环境放行条件满足后才开始，保留数据适配器直至过渡结束。
+
+## 10. 每次继续的执行门槛
 
 1. 先读本文件、功能矩阵、审查路线图和最新 main。
 2. 每轮只完成一个有限批次；功能、测试、文档和本文件同批更新。
