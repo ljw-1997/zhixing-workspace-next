@@ -55,7 +55,7 @@ interface WorkspaceStoreAdapter {
   legacyUpdateAvailable: boolean;
   recoveryRequired: boolean;
   markExternalWorkspaceUpdate(reason?: string): void;
-  applyMediaReferenceRewrite(candidate: unknown, expectedFingerprint: string): Promise<WorkspaceV5>;
+  applyMediaReferenceRewrite(candidate: WorkspaceV5, expectedFingerprint: string): Promise<WorkspaceV5>;
 }
 
 const state = ref<WorkspaceSyncCoordinatorState>({
@@ -299,7 +299,7 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
     acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, prepared.fingerprint);
     autoPushAttempt = 0;
     state.value.autoPushRetryAttempt = 0;
-    state.value.remoteRevision = syncStateStateRevision(result.revision);
+    state.value.remoteRevision = latestRevision ?? result.revision;
     setMessage(state.value.localDirty
       ? '云端已确认 revision ' + result.revision + '；推送期间本地又有新修改，将继续推送最新快照。'
         + reconciliationWarning + mediaRewriteWarning
@@ -333,18 +333,17 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
     }
     autoPushInFlight = false;
     state.value.autoPushInFlight = false;
-    if (expectedGeneration === generation && activeUserId === expectedUserId
+    if (started && expectedGeneration === generation && activeUserId
       && state.value.autoSyncEnabled && !state.value.remoteChanged
       && !state.value.externalChange && !state.value.passwordRecovery
-      && (autoPushRequested || state.value.localDirty)) {
-      scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS, expectedGeneration);
+      && state.value.localDirty) {
+      scheduleAutomaticPush(autoPushRequested
+        ? WORKSPACE_AUTO_PUSH_FOLLOWUP_MS
+        : WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration);
     }
   }
 }
 
-function syncStateStateRevision(fallback: number): number {
-  return latestRevision ?? fallback;
-}
 
 function onWorkspaceFingerprintChanged(nextFingerprint: string, previousFingerprint: string) {
   if (!store || !store.initialized || !previousFingerprint || nextFingerprint === previousFingerprint) return;
@@ -441,10 +440,10 @@ function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null
     return;
   }
   if (remoteFingerprint && localNow && remoteFingerprint === localNow) {
-    enableAutomaticSync();
     acknowledgedFingerprint = localNow;
     state.value.localDirty = false;
     state.value.remoteChanged = false;
+    enableAutomaticSync();
     setMessage('云端已确认与本地相同的工作区快照（revision ' + revision + '）。');
     return;
   }
@@ -798,8 +797,11 @@ export function markRemoteRevisionReviewed(revision: number, updatedAt: string |
     state.value.remoteChanged = true;
   }
   state.value.lastCheckedAt = new Date().toISOString();
-  if (!newerAlreadyObserved && revision > 0 && acknowledgedFingerprint
-    && currentFingerprint() === acknowledgedFingerprint) {
+  if (!newerAlreadyObserved && revision > 0) {
+    // Settings calls this only after a full remote read proved that the local
+    // and remote workspace fingerprints match.
+    acknowledgedFingerprint = currentFingerprint();
+    localFingerprint = acknowledgedFingerprint;
     enableAutomaticSync();
   } else if (newerAlreadyObserved) {
     disableAutomaticSync();
