@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
+test('manual cleanup requires a connected clean workspace and no open drafts', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  assert.match(service, /sync\.connection !== 'connected'/);
+  assert.match(service, /sync\.userId\.toLowerCase\(\) !== ownerId/);
+  assert.match(service, /sync\.localDirty/);
+  assert.match(service, /sync\.remoteChanged/);
+  assert.match(service, /sync\.externalChange/);
+  assert.match(service, /sync\.passwordRecovery/);
+  assert.match(service, /hasActiveWorkspaceDraft\(\)/);
+});
+
+test('manual cleanup uses two complete scans and compares exact Storage object metadata', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
+  assert.equal((cleanup.match(/inspectCloudMediaRepository\(\)/g) || []).length, 3);
+  assert.match(cleanup, /assertCompleteSyncedCleanupReport\(/);
+  assert.match(cleanup, /isSameCloudMediaCleanupCandidate\(/);
+  assert.match(cleanup, /getWorkspaceRow\(\)/);
+  assert.match(cleanup, /fetchRemoteWorkspace\(\)/);
+  assert.match(cleanup, /workspaceFingerprint\(remote\.state\)/);
+});
+
+test('deletion is owner-scoped, Storage-API-only, and capped to one small batch', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
+  assert.match(cleanup, /normalizeOwnedStoragePath\(ownerId, candidate\?\.path\)/);
+  assert.match(cleanup, /MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE/);
+  assert.match(cleanup, /client\.auth\.getUser\(\)/);
+  assert.match(cleanup, /client\.storage\.from\(BUCKET\)\.remove\(paths\)/);
+  assert.doesNotMatch(cleanup, /\.from\(['"]storage\.objects['"]\)/);
+  assert.doesNotMatch(cleanup, /\.delete\(\)/);
+});
+
+test('cleanup verifies the object absence after the Storage delete request', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
+  assert.match(cleanup, /const verification = await inspectCloudMediaRepository\(\)/);
+  assert.match(cleanup, /verificationComplete/);
+  assert.match(cleanup, /deletedObjectsVerified/);
+  assert.match(cleanup, /remainingCandidateObjects/);
+});
+
+test('the UI only starts manual cleanup after an explicit confirmation and never schedules it', async () => {
+  const component = await read('../src/components/settings/CloudMediaInventory.vue');
+  assert.match(component, /window\.confirm/);
+  assert.match(component, /@click="cleanupCloudMedia"/);
+  assert.match(component, /cleanupBatch/);
+  assert.doesNotMatch(component, /setInterval\([^)]*cleanupCloudMedia/);
+  assert.doesNotMatch(component, /onMounted\([^)]*cleanupCloudMedia/);
+  assert.match(component, /24 小时/);
+});
