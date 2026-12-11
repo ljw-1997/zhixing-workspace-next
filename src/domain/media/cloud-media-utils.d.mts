@@ -28,6 +28,8 @@ export interface CloudMediaInventoryEntry {
   referenceCount: number;
   referenced: boolean;
   reviewAsUnused: boolean;
+  pendingCleanup?: boolean;
+  pendingReconciliation?: boolean;
 }
 
 export function summarizeCloudMediaInventory(input: {
