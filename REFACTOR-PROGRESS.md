@@ -193,7 +193,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 1. **已完成并合并（PR #37）**：知识库完整 Tiptap toolbar parity matrix；main 合并提交 `a16ef9435ac8ef1452afc50850b4dc202df433a7`，Pages Run #162 build/deploy 均成功。
 2. **已完成并合并（PR #38）**：全局搜索跨日常记录、知识卡片和资源收藏页面级 Chromium 验收；main 合并提交 `0b2a694e236614f8398ac451161f1ac6b134a2df`，Pages Run #168 build/deploy 均成功。
-3. 个人偏好及其它页面交互覆盖（下一轮只选其中一个小模块）。
+3. **本批个人显示称呼已完成（PR #40）**；其它页面交互仍按单模块逐项验收。
 4. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
 5. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
 6. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
@@ -232,3 +232,19 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 4. CI 全绿后核对 PR head 与 CI head 一致，合并 PR。
 5. 核实 PR merged、main HEAD 等于 merge commit；检查 Pages build/deploy。
 6. 最终更新本文件，使本轮完成情况、验证链接、主线 SHA 和待办对下轮可直接使用；然后停止，不自行开始下一批。
+
+
+## 13. 本批：个人显示称呼偏好 Chromium 验收
+
+**状态：代码与浏览器验收通过，PR #40 待合并**
+
+- PR：[ #40 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/40)，分支 `refactor/phase22-profile-name-browser`。
+- 本批功能代码未修改；只新增 `tests/e2e/vue-profile-preference-smoke.py` 并接入 `.github/workflows/pages.yml`。
+- 验收提交：`61a909db0692352d97afc91e7a9425af93a96868`；GitHub Actions Run #172 的 build job 全部成功。
+- Run #172 通过 TypeScript、单元/回归测试、旧版 V21.2.10 Node/Chromium 回归、生产构建、隔离 Vue E2E build/preview、workspace smoke、全局搜索 smoke、个人称呼 smoke、知识库 toolbar parity matrix。
+- 浏览器场景覆盖 Workspace V5 默认称呼“朋友”、输入 dirty/clean 与保存按钮状态、去除首尾空格、成功反馈、首页欢迎标题与右上头像同步、刷新后持久化、30 字符原生输入限制、纯空白回退默认值。
+- 首轮 Run #171 唯一失败来自测试定位器同时匹配偏好面板和重置面板说明（Playwright strict-mode violation）；修正为按精确标题定位 `section.panel` 后，Run #172 全绿。没有修改产品逻辑。
+- E2E 使用全新本地浏览器 profile；构建/预览清空 Supabase URL 与 Publishable Key，测试断言没有 Supabase 请求。本批证明本地工作区显示偏好链路，不代表真实云端同步或跨设备实时刷新验收。
+- 未修改生产 Supabase Auth、RLS、Bucket、Edge Function、表结构或用户数据；未触碰旧版 runtime。
+
+本批完成后停止；不自动开始其它设置或页面模块。
