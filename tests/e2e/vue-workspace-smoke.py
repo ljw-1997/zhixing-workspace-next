@@ -39,12 +39,24 @@ def main() -> None:
         )
         page = context.new_page()
         page.on("pageerror", lambda error: page_errors.append(str(error)))
+        page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
+        page.on("requestfailed", lambda request: failed_requests.append(f"{request.method} {request.url}: {request.failure}"))
 
         try:
-            page.goto(BASE_URL, wait_until="networkidle")
-            expect(page.locator(".nav-groups")).to_be_visible()
+            page.goto(BASE_URL, wait_until="domcontentloaded")
+            try:
+                expect(page.locator(".app-frame")).to_be_visible(timeout=15000)
+                navigation = page.get_by_role("navigation", name="主导航")
+                expect(navigation).to_be_visible(timeout=15000)
+            except AssertionError:
+                print(f"Vue app failed to mount. URL={page.url!r}; title={page.title()!r}")
+                print("BODY:", page.locator("body").inner_text()[:4000])
+                print("PAGE ERRORS:", page_errors)
+                print("CONSOLE ERRORS:", console_errors)
+                print("FAILED REQUESTS:", failed_requests)
+                raise
 
-            page.locator('.nav-groups a.nav-item[href="/records"]').click()
+            navigation.get_by_role("link", name="日常记录").click()
             expect(page.locator(".records-intro h2")).to_have_text("日常记录")
 
             page.locator(".records-intro button").click()

@@ -25,9 +25,12 @@ test('knowledge finalization routes media through the guarded reclamation queue 
 });
 
 test('all three Vue business modules expose an explicit confirmation before ending the undo window', () => {
-  assert.match(records, /立即永久删除[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeRecordDeletion\(target\.id\)/);
-  assert.match(resources, /立即永久删除[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeResourceDeletion\(entry\.id\)/);
-  assert.match(knowledge, /立即永久删除[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeKnowledgeNoteDeletion\(entry\.id\)/);
+  assert.match(records, /async function finalizeDelete\(\)[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeRecordDeletion\(target\.id\)/);
+  assert.match(resources, /async function finalizeDelete\(\)[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeResourceDeletion\(entry\.id\)/);
+  assert.match(knowledge, /async function finalizeDelete\(\)[\s\S]*?window\.confirm\([\s\S]*?store\.finalizeKnowledgeNoteDeletion\(entry\.id\)/);
+  assert.match(records, /records-undo-finalize[\s\S]*?立即永久删除/);
+  assert.match(resources, /立即永久删除<\/button>/);
+  assert.match(knowledge, /立即永久删除<\/button>/);
 });
 
 test('the Pinia store publicly exposes all three finalization operations', () => {
