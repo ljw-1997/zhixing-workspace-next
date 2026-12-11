@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import type { WorkspaceV5 } from '../domain/workspace/types';
 import { getSupabaseClient } from '../infrastructure/supabase/client';
 import { collectWorkspaceMediaReferences } from '../domain/workspace/workspace-normalizer.mjs';
+import { normalizeProjectUsage, type ProjectUsageMetrics } from '../domain/supabase/project-usage.mjs';
 
 const TABLE = 'embedded_learning_workspaces';
 
@@ -46,6 +47,66 @@ export async function signOut(): Promise<void> {
   if (!client) return;
   const { error } = await client.auth.signOut();
   if (error) throw error;
+}
+
+export type ProjectUsage = ProjectUsageMetrics;
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const normalizedEmail = String(email || '').trim();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error('请输入有效的邮箱地址。');
+  }
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const redirect = new URL(import.meta.env.BASE_URL || '/', window.location.origin);
+  redirect.searchParams.set('zhixing_auth', 'recovery');
+  const redirectTo = redirect.toString();
+  const { error } = await client.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+  if (error) throw error;
+  // Supabase intentionally returns the same success shape whether or not the
+  // email exists, preventing account enumeration.
+}
+
+export async function updateSignedInPassword(password: string): Promise<void> {
+  const value = String(password || '');
+  if (value.length < 8) throw new Error('新密码至少需要 8 个字符。');
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('密码恢复会话已失效，请重新打开邮件中的链接。');
+  const { error } = await client.auth.updateUser({ password: value });
+  if (error) throw error;
+}
+
+export async function fetchProjectUsage(): Promise<ProjectUsage> {
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const user = await getSignedInUser();
+  if (!user) throw new Error('请先登录 Supabase，再查看项目容量。');
+  if (!client.functions || typeof client.functions.invoke !== 'function') {
+    throw new Error('当前 Supabase SDK 不支持 Edge Functions 调用。');
+  }
+  const { data, error } = await client.functions.invoke('usage-monitor', { body: {} });
+  if (error) {
+    let message = error.message || '容量查询失败。';
+    const response = (error as { context?: Response }).context;
+    if (response && typeof response.json === 'function') {
+      try {
+        const detail = await response.clone().json() as { error?: unknown; message?: unknown };
+        if (typeof detail?.error === 'string') message = detail.error;
+        else if (typeof detail?.message === 'string') message = detail.message;
+      } catch { /* Keep the SDK error when the Edge Function returned non-JSON. */ }
+    }
+    if (/not found|404/i.test(message)) {
+      throw new Error('容量监控 Edge Function 尚未部署。请按 supabase/USAGE-MONITOR-SETUP.md 完成 SQL、函数和用户 UUID 白名单配置。');
+    }
+    throw new Error(message);
+  }
+  try { return normalizeProjectUsage(data); }
+  catch (cause) {
+    throw new Error((cause as Error).message + ' 请检查 usage-monitor Edge Function 与 SQL 统计函数版本。');
+  }
 }
 
 export async function fetchRemoteWorkspace(): Promise<RemoteWorkspace | null> {

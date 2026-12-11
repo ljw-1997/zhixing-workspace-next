@@ -2,7 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from './stores/workspace';
-import { startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
+import { markPasswordRecoveryStarted, startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
 
 const store = useWorkspaceStore();
 const syncState = workspaceSyncState;
@@ -13,6 +13,11 @@ const searchText = ref('');
 const profileInitial = computed(() => String(store.workspace.profileName || '我').trim().slice(0, 1) || '我');
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const pageTitle = computed(() => String(route.meta.title || '知行台'));
+
+watch(() => syncState.value.passwordRecovery, (recovery) => {
+  if (recovery && route.name !== 'settings') void router.replace({ name: 'settings' });
+});
+
 
 watch(() => route.query.q, (value) => {
   searchText.value = typeof value === 'string' ? value : '';
@@ -31,6 +36,14 @@ const groups = [
 ];
 
 onMounted(async () => {
+  try {
+    const callbackUrl = new URL(window.location.href);
+    if (callbackUrl.searchParams.get('zhixing_auth') === 'recovery') {
+      markPasswordRecoveryStarted();
+      callbackUrl.searchParams.delete('zhixing_auth');
+      window.history.replaceState(window.history.state, '', callbackUrl.toString());
+    }
+  } catch { /* A malformed recovery marker must not block local workspace startup. */ }
   await store.init();
   stopSyncCoordinator = startWorkspaceSyncCoordinator(store);
 });

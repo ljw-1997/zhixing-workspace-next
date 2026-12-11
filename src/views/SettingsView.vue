@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useWorkspaceStore } from '../stores/workspace';
 import { clearSupabaseConfig, hasSupabaseConfig, readSupabaseConfig, saveSupabaseConfig } from '../infrastructure/supabase/config';
 import {
@@ -9,6 +9,10 @@ import {
   signInWithPassword,
   signOut,
   signUpWithPassword,
+  requestPasswordReset,
+  updateSignedInPassword,
+  fetchProjectUsage,
+  type ProjectUsage,
 } from '../services/supabaseWorkspaceService';
 import { exportJsonBackup } from '../services/workspaceMigration';
 import { inspectMediaRepository, type MediaInventoryReport } from '../services/mediaRepository';
@@ -26,6 +30,7 @@ import {
   markRemoteWorkspaceConflict,
   pushWorkspaceWithRetry,
   refreshWorkspaceSyncCoordinator,
+  clearPasswordRecoveryState,
   workspaceSyncState,
 } from '../services/workspaceSyncCoordinator';
 import type { User } from '@supabase/supabase-js';
@@ -51,6 +56,14 @@ const zipBusy = ref(false);
 const zipProgress = ref('');
 const profileNameDraft = ref('');
 const profileNameDirty = ref(false);
+const newPassword = ref('');
+const confirmNewPassword = ref('');
+const capacityUsage = ref<ProjectUsage | null>(null);
+const capacityBusy = ref(false);
+const capacityError = ref('');
+let capacityTimer: number | null = null;
+let capacityRequestEpoch = 0;
+
 const signedIn = computed(() => Boolean(user.value));
 const sourceLabels: Record<string, string> = {
   fresh: '新建的本地工作区',
@@ -105,6 +118,70 @@ async function refreshMediaInventory() {
   finally { mediaInventoryBusy.value = false; }
 }
 
+async function sendPasswordRecoveryEmail() {
+  clearMessages();
+  const targetEmail = email.value.trim();
+  if (!targetEmail) {
+    error.value = '请先填写需要重置密码的邮箱地址。';
+    return;
+  }
+  busy.value = true;
+  try {
+    await requestPasswordReset(targetEmail);
+    authMessage.value = '如该邮箱对应有效账号且项目允许发送邮件，密码重置链接将发送至邮箱。请检查收件箱和垃圾邮件。';
+  } catch (cause) {
+    error.value = (cause as Error).message || '密码重置邮件发送失败。';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function saveRecoveredPassword() {
+  clearMessages();
+  if (newPassword.value.length < 8) {
+    error.value = '新密码至少需要 8 个字符。';
+    return;
+  }
+  if (newPassword.value !== confirmNewPassword.value) {
+    error.value = '两次输入的新密码不一致。';
+    return;
+  }
+  busy.value = true;
+  try {
+    await updateSignedInPassword(newPassword.value);
+    newPassword.value = '';
+    confirmNewPassword.value = '';
+    clearPasswordRecoveryState();
+    authMessage.value = '密码已成功更新。请妥善保管新密码。';
+    await refreshAuth();
+  } catch (cause) {
+    error.value = (cause as Error).message || '密码更新失败。';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function refreshCapacityUsage(silent = false) {
+  const ownerId = user.value?.id || '';
+  if (!ownerId || capacityBusy.value) return;
+  const requestEpoch = ++capacityRequestEpoch;
+  capacityBusy.value = true;
+  if (!silent) capacityError.value = '';
+  try {
+    const result = await fetchProjectUsage();
+    if (requestEpoch === capacityRequestEpoch && user.value?.id === ownerId) {
+      capacityUsage.value = result;
+      capacityError.value = '';
+    }
+  } catch (cause) {
+    if (requestEpoch === capacityRequestEpoch && user.value?.id === ownerId) {
+      capacityError.value = (cause as Error).message || 'Supabase 容量查询失败。';
+    }
+  } finally {
+    if (requestEpoch === capacityRequestEpoch) capacityBusy.value = false;
+  }
+}
+
 async function refreshAuth() {
   if (!configured.value) {
     user.value = null;
@@ -114,6 +191,19 @@ async function refreshAuth() {
   user.value = await getSignedInUser();
   await refreshWorkspaceSyncCoordinator();
 }
+
+watch(() => user.value?.id, (ownerId) => {
+  capacityRequestEpoch += 1;
+  capacityBusy.value = false;
+  capacityUsage.value = null;
+  capacityError.value = '';
+  if (capacityTimer !== null) window.clearInterval(capacityTimer);
+  capacityTimer = null;
+  if (ownerId) {
+    void refreshCapacityUsage();
+    capacityTimer = window.setInterval(() => { void refreshCapacityUsage(true); }, 60_000);
+  }
+}, { immediate: true });
 
 watch(() => syncState.value.remoteChanged, (changed) => {
   if (!changed) return;
@@ -436,6 +526,12 @@ async function importLegacy() {
   finally { busy.value = false; }
 }
 
+onBeforeUnmount(() => {
+  capacityRequestEpoch += 1;
+  if (capacityTimer !== null) window.clearInterval(capacityTimer);
+  capacityTimer = null;
+});
+
 onMounted(async () => {
   void refreshMediaInventory();
   if (configured.value) {
@@ -521,6 +617,19 @@ onMounted(async () => {
 
     <CloudMediaInventory :owner-id="user?.id || ''" />
 
+    <section v-if="signedIn" class="panel">
+      <div class="panel-heading"><div><p class="eyebrow">PROJECT CAPACITY</p><h2>Supabase 项目容量</h2></div><span class="pill" :class="capacityUsage ? 'pill-green' : 'pill-muted'">{{ capacityUsage ? '最近查询成功' : '尚未查询' }}</span></div>
+      <div v-if="capacityUsage" class="metric-grid">
+        <div><strong>{{ formatBytes(capacityUsage.database_bytes) }}</strong><span>PostgreSQL 数据库</span></div>
+        <div><strong>{{ formatBytes(capacityUsage.workspace_table_bytes) }}</strong><span>知行台工作区表</span></div>
+        <div><strong>{{ formatBytes(capacityUsage.storage_bytes) }}</strong><span>Storage 对象总量</span></div>
+        <div><strong>{{ capacityUsage.storage_file_count.toLocaleString('zh-CN') }}</strong><span>Storage 文件数</span></div>
+      </div>
+      <p v-if="capacityUsage" class="small-note">测量时间：{{ formatDate(capacityUsage.measured_at) }}。这里是数据库/对象存储容量估算，不是 RAM 用量或账单结算数据。</p>
+      <p v-if="capacityError" class="inline-warning">{{ capacityError }}</p>
+      <div class="button-row"><button class="button button-secondary" :disabled="capacityBusy" @click="refreshCapacityUsage()">{{ capacityBusy ? '正在读取…' : '刷新容量用量' }}</button><span class="small-note">设置页打开且账号登录时每 60 秒刷新一次。</span></div>
+    </section>
+
     <section class="panel">
       <div class="panel-heading"><div><p class="eyebrow">SUPABASE PROJECT</p><h2>云端连接配置</h2></div><span class="pill" :class="configured ? 'pill-green' : 'pill-muted'">{{ configured ? '已配置' : '未配置' }}</span></div>
       <div class="form-grid">
@@ -531,14 +640,22 @@ onMounted(async () => {
       <p class="small-note">只允许公开 publishable/anon key。严禁填写 service_role 或 sb_secret 密钥。此项目可离线运行；未配置 Supabase 时不会加载云端 SDK。</p>
       <div v-if="configured" class="auth-box">
         <h3>账户认证</h3>
-        <template v-if="signedIn">
+        <template v-if="syncState.passwordRecovery">
+          <p class="inline-warning">已通过邮件验证密码恢复身份。请设置新密码；不要在此处重复使用旧密码。</p>
+          <div class="form-grid">
+            <label>新密码<input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" placeholder="至少 8 位"></label>
+            <label>确认新密码<input v-model="confirmNewPassword" type="password" autocomplete="new-password" minlength="8" placeholder="再次输入新密码"></label>
+          </div>
+          <div class="button-row"><button class="button button-primary" :disabled="busy || newPassword.length < 8 || !confirmNewPassword" @click="saveRecoveredPassword">更新密码</button></div>
+        </template>
+        <template v-else-if="signedIn">
           <p>已登录：<b>{{ user?.email || user?.id }}</b></p>
           <div class="button-row"><button class="button button-secondary" :disabled="busy" @click="logout">退出登录</button><button class="button button-secondary" :disabled="busy" @click="inspectRemote">读取云端版本</button></div>
         </template>
         <template v-else>
           <div class="form-grid"><label>邮箱<input v-model="email" type="email" autocomplete="email" placeholder="name@example.com"></label><label>密码<input v-model="password" type="password" autocomplete="current-password" minlength="8" placeholder="至少 8 位"></label></div>
-          <div class="button-row"><button class="button button-primary" :disabled="busy || !email || password.length < 8" @click="login">登录</button><button class="button button-secondary" :disabled="busy || !email || password.length < 8" @click="register">注册账号</button></div>
-          <p class="small-note">若项目启用了邮箱确认，注册后需要先完成邮件验证再登录。</p>
+          <div class="button-row"><button class="button button-primary" :disabled="busy || !email || password.length < 8" @click="login">登录</button><button class="button button-secondary" :disabled="busy || !email || password.length < 8" @click="register">注册账号</button><button class="button button-secondary" :disabled="busy || !email.trim()" @click="sendPasswordRecoveryEmail">忘记密码</button></div>
+          <p class="small-note">若项目启用了邮箱确认，注册后需要先完成邮件验证，再返回登录。密码找回邮件不会透露邮箱是否已注册。</p>
         </template>
         <p v-if="authMessage" class="small-note">{{ authMessage }}</p>
       </div>

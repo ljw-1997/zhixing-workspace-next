@@ -18,6 +18,7 @@ export async function getSupabaseClient(): Promise<SupabaseClient | null> {
   const thisRequest = import('@supabase/supabase-js').then(({ createClient }) => {
     const client = createClient(config.url, config.publishableKey, {
       auth: {
+        flowType: 'pkce',
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
