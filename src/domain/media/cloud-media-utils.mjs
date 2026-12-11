@@ -125,10 +125,17 @@ export function isEligibleCloudMediaCleanupCandidate(
   if (typeof entry.pendingCleanup !== 'boolean' || entry.pendingReconciliation !== false) return false;
   if (!Number.isSafeInteger(Number(entry.size)) || Number(entry.size) < 0) return false;
 
-  const createdAt = Date.parse(String(entry.createdAt || ''));
-  const updatedAt = Date.parse(String(entry.updatedAt || ''));
+  const unreferencedSince = Date.parse(String(entry.unreferencedSince || ''));
   const currentTime = Number(now);
   const grace = Number(graceMs);
+  if (!Number.isFinite(unreferencedSince) || unreferencedSince > currentTime
+    || !Number.isFinite(currentTime) || !Number.isFinite(grace) || grace < 0
+    || unreferencedSince > currentTime - grace) {
+    return false;
+  }
+
+  const createdAt = Date.parse(String(entry.createdAt || ''));
+  const updatedAt = Date.parse(String(entry.updatedAt || ''));
   if (!Number.isFinite(createdAt) || !Number.isFinite(updatedAt)
     || !Number.isFinite(currentTime) || !Number.isFinite(grace) || grace < 0) {
     return false;
@@ -227,4 +234,116 @@ export function removeVerifiedLegacyCleanupQueuePaths(storage, ownerId, verified
     else storage.removeItem(key);
   }
   return { removed, remaining: remaining.length };
+}
+
+export const MAX_CLOUD_MEDIA_CLEANUP_GRACE_LEDGER_ENTRIES = 10000;
+
+/**
+ * Maintain a conservative local record of when an object was first observed as
+ * unreferenced under one exact, synchronized workspace baseline. Storage
+ * created_at/updated_at alone cannot prove how long an object has been orphaned.
+ *
+ * Any workspace revision/fingerprint change, reference, pending reconciliation,
+ * or Storage metadata change restarts or removes the grace entry. This also
+ * ensures legacy queue strings (which have no enqueue timestamp) start a new
+ * 24-hour observation window the first time Vue sees them.
+ */
+export function reconcileCloudMediaCleanupGraceLedger(
+  entries,
+  previousLedger,
+  context,
+  now = Date.now(),
+) {
+  if (!Array.isArray(entries)) throw new Error('Cloud media grace ledger entries must be an array.');
+  const ownerId = String(context?.ownerId || '').toLowerCase();
+  const remoteRevision = Number(context?.remoteRevision);
+  const localFingerprint = String(context?.localFingerprint || '');
+  const remoteFingerprint = String(context?.remoteFingerprint || '');
+  const currentTime = Number(now);
+  if (!UUID_PATTERN.test(ownerId) || !Number.isSafeInteger(remoteRevision) || remoteRevision < 1
+    || !localFingerprint || localFingerprint !== remoteFingerprint || !Number.isFinite(currentTime)) {
+    throw new Error('Cloud media cleanup grace requires a matching, confirmed remote workspace baseline.');
+  }
+
+  let parsed = null;
+  if (previousLedger !== null && previousLedger !== undefined && previousLedger !== '') {
+    try {
+      parsed = typeof previousLedger === 'string' ? JSON.parse(previousLedger) : previousLedger;
+    } catch {
+      throw new Error('Cloud media cleanup grace ledger is invalid JSON; no cleanup candidates were created.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      || parsed.version !== 1 || !parsed.context
+      || !parsed.entries || typeof parsed.entries !== 'object' || Array.isArray(parsed.entries)) {
+      throw new Error('Cloud media cleanup grace ledger has an unsupported shape; no cleanup candidates were created.');
+    }
+  }
+
+  const contextValue = { ownerId, remoteRevision, localFingerprint, remoteFingerprint };
+  const previousContext = parsed?.context;
+  const sameBaseline = Boolean(previousContext
+    && String(previousContext.ownerId || '').toLowerCase() === ownerId
+    && Number(previousContext.remoteRevision) === remoteRevision
+    && previousContext.localFingerprint === localFingerprint
+    && previousContext.remoteFingerprint === remoteFingerprint);
+  const previousEntries = sameBaseline ? parsed.entries : {};
+  const nextEntries = {};
+  const resultEntries = [];
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error('Cloud media inventory contains a malformed cleanup entry.');
+    }
+    const path = normalizeOwnedStoragePath(ownerId, entry.path);
+    if (!path || path !== entry.path) throw new Error('Cloud media cleanup entry has an invalid owner-scoped path.');
+
+    const unreferenced = entry.reviewAsUnused === true
+      && entry.referenced === false
+      && Number(entry.referenceCount) === 0
+      && entry.pendingReconciliation === false;
+    if (!unreferenced) {
+      resultEntries.push({ ...entry, unreferencedSince: null });
+      continue;
+    }
+    if (typeof entry.pendingCleanup !== 'boolean') {
+      throw new Error('Cloud media cleanup queue state is unknown; no cleanup candidates were created.');
+    }
+
+    const size = Number(entry.size);
+    const createdAt = String(entry.createdAt || '');
+    const updatedAt = String(entry.updatedAt || '');
+    if (!Number.isSafeInteger(size) || size < 0
+      || !Number.isFinite(Date.parse(createdAt)) || !Number.isFinite(Date.parse(updatedAt))) {
+      resultEntries.push({ ...entry, unreferencedSince: null });
+      continue;
+    }
+
+    const prior = previousEntries[path];
+    const priorFirstSeenAt = Number(prior?.firstSeenAt);
+    const signatureMatches = Boolean(prior
+      && Number(prior.size) === size
+      && prior.createdAt === createdAt
+      && prior.updatedAt === updatedAt
+      && prior.pendingCleanup === entry.pendingCleanup
+      && Number.isSafeInteger(priorFirstSeenAt)
+      && priorFirstSeenAt <= currentTime);
+    const firstSeenAt = signatureMatches ? priorFirstSeenAt : Math.floor(currentTime);
+    nextEntries[path] = {
+      size,
+      createdAt,
+      updatedAt,
+      pendingCleanup: entry.pendingCleanup,
+      firstSeenAt,
+    };
+    resultEntries.push({
+      ...entry,
+      unreferencedSince: new Date(firstSeenAt).toISOString(),
+    });
+    if (Object.keys(nextEntries).length > MAX_CLOUD_MEDIA_CLEANUP_GRACE_LEDGER_ENTRIES) {
+      throw new Error('Cloud media cleanup grace ledger exceeds its bounded entry limit; cleanup has been disabled.');
+    }
+  }
+
+  const ledger = JSON.stringify({ version: 1, context: contextValue, entries: nextEntries });
+  return { entries: resultEntries, ledger, changed: ledger !== (typeof previousLedger === 'string' ? previousLedger : '') };
 }
