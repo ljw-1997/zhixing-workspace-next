@@ -91,6 +91,7 @@ let autoPushInFlight = false;
 let autoPushRequested = false;
 let autoPushAttempt = 0;
 let autoPushSnapshot: { expectedRevision: number; fingerprint: string } | null = null;
+let manualWorkspaceSyncInProgress = false;
 let retryAttempt = 0;
 let generation = 0;
 let refreshPromise: Promise<void> | null = null;
@@ -185,7 +186,7 @@ function canStartAutomaticPush(): boolean {
     hasActiveDraft: hasActiveWorkspaceDraft(),
     legacyUpdateAvailable: store?.legacyUpdateAvailable ?? true,
     recoveryRequired: store?.recoveryRequired ?? true,
-    autoPushInFlight,
+    autoPushInFlight: autoPushInFlight || manualWorkspaceSyncInProgress,
   });
 }
 
@@ -607,6 +608,7 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
     }
     if (expectedGeneration !== generation) return;
     if (client !== activeClient) {
+      disableAutomaticSync();
       if (unsubscribeAuth) unsubscribeAuth();
       unsubscribeAuth = null;
       await closeRemoteSubscription();
@@ -624,6 +626,7 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
       }
     }
     if (!client) {
+      disableAutomaticSync();
       state.value.connection = 'local-only';
       state.value.userId = '';
       state.value.remoteRevision = null;
@@ -779,6 +782,21 @@ export function stopWorkspaceSyncCoordinator() {
     lastCheckedAt: '',
     message: '同步协调器已停止。',
   };
+}
+
+export function beginManualWorkspaceSync(): boolean {
+  if (autoPushInFlight || manualWorkspaceSyncInProgress) return false;
+  manualWorkspaceSyncInProgress = true;
+  clearAutoPushTimer();
+  return true;
+}
+
+export function endManualWorkspaceSync() {
+  manualWorkspaceSyncInProgress = false;
+  if (started && state.value.autoSyncEnabled && state.value.localDirty
+    && !state.value.remoteChanged && !state.value.externalChange && !state.value.passwordRecovery) {
+    scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS);
+  }
 }
 
 export function refreshWorkspaceSyncCoordinator() {
