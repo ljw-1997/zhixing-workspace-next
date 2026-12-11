@@ -116,8 +116,9 @@ export function isEligibleCloudMediaCleanupCandidate(
   graceMs = CLOUD_MEDIA_CLEANUP_GRACE_MS,
 ) {
   if (!entry || typeof entry !== 'object') return false;
-  if (entry.reviewAsUnused !== true || entry.referenced === true) return false;
-  if (entry.pendingCleanup === true || entry.pendingReconciliation === true) return false;
+  if (entry.reviewAsUnused !== true || entry.referenced !== false || Number(entry.referenceCount) !== 0) return false;
+  if (entry.pendingCleanup !== false || entry.pendingReconciliation !== false) return false;
+  if (!Number.isSafeInteger(Number(entry.size)) || Number(entry.size) < 0) return false;
 
   const createdAt = Date.parse(String(entry.createdAt || ''));
   const updatedAt = Date.parse(String(entry.updatedAt || ''));
