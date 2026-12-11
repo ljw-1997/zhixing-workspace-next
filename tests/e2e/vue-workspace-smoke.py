@@ -28,6 +28,8 @@ def wait_for_preview() -> None:
 def main() -> None:
     wait_for_preview()
     page_errors = []
+    console_errors = []
+    failed_requests = []
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
