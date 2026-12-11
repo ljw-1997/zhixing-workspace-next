@@ -1,6 +1,6 @@
 # V21.2.10 → Vue 功能移植验收矩阵
 
-基线：`main` @ `a16ef9435ac8ef1452afc50850b4dc202df433a7`  
+基线：`main` @ `0b2a694e236614f8398ac451161f1ac6b134a2df`  
 目标：逐项证明功能迁移，而不是仅确认 Vue 页面存在。
 
 状态定义：
@@ -17,7 +17,7 @@
 | 资源收藏 | 新建、编辑、删除、网址校验、分类标签、重复检查 | `ResourcesView.vue`、resources domain/store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` | 待完成 |
 | 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试；PR #37 Run #159 完整 toolbar parity matrix 通过 | 本地浏览器编辑/保存/重载/媒体验收已通过；真实 Auth/RLS、云端私有附件和跨设备验收待专用测试账号 |
 | 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格、代码块、媒体、撤销/重做 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs`、知识库合同测试；PR #37 Run #159：56 项旧版 toolbar 操作 + undo/redo、格式组合、输入校验、保存/重载和媒体下载 Chromium 矩阵通过 | 本地 toolbar 行为已由 Vue Chromium 矩阵验证；真实云端媒体/多用户仍待验收 |
-| 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs`；PR #38 Run #165 Vue Chromium：顶部入口、三类结果顺序/计数、正文与元数据字段、空/无结果、精确实体跳转、刷新后重检索 | 本地 IndexedDB 页面级浏览器验收通过；真实 Auth/云端多用户与跨设备索引刷新仍待专用环境 |
+| 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs`；PR #38 Run #165/#167 Vue Chromium：顶部入口、三类结果顺序/计数、正文与元数据字段、空/无结果、精确实体跳转、刷新后重检索 | 本地 IndexedDB 页面级浏览器验收已通过并随 PR #38 合并、Pages Run #168 发布；真实 Auth/云端多用户与跨设备索引刷新仍待专用环境 |
 | 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` | 待完成 |
 | 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化 | Dexie/IndexedDB、`mediaStore.mjs`、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` | 待完成 |
 | JSON 备份 | 导出/导入结构化工作区（不包含媒体二进制） | `SettingsView.vue`、`workspaceMigration.ts` | 领域/Store 合同 + Vue Chromium 下载、V5 导入、损坏文件拒绝及刷新恢复 | 浏览器验收通过；附件二进制归档由 ZIP 承担 |
@@ -74,7 +74,7 @@
 
 PR #27 至 PR #29 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，覆盖日常记录创建/编辑/删除撤销与 IndexedDB 留存、记账人创建及支出录入、资源收藏新增/编辑/URL 校验/重复拦截/筛选/撤销，以及知识卡片富文本新增/编辑/搜索/持久化/删除撤销。PR #30 继续覆盖结构化 JSON 备份下载、Schema V5 有效包导入、损坏 JSON 拒绝且原工作区不变、刷新后恢复，并确认 JSON 中的本地媒体引用可继续解析。PR #31 进一步覆盖完整 ZIP 导出、manifest 与媒体原始字节/CRC32 校验、篡改附件后 fail-closed、全新浏览器配置下恢复本地图片和文本附件、刷新后图片解码与附件精确下载。PR #29 还覆盖未登录模式的本地图片/文本附件写入 IndexedDB、SVG 图片输入拒绝、刷新后图片解码、附件下载，以及卡片删除撤销后的媒体引用恢复。GitHub Actions 同时运行既有的 V21.2.10 浏览器回归，明确区分“旧版行为基线”和“Vue 新应用回归”。
 
-知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计已由 PR #35 验收；知识库完整 toolbar 矩阵已由 PR #37 Run #159 验收（本地 IndexedDB 模式，无 Supabase 外部请求），覆盖旧版工具栏操作、格式组合、有效/无效输入、保存重载与媒体下载。全局搜索页面级跨模块行为已由 PR #38 Run #165 Chromium 验收：在隔离本地工作区内验证三类对象检索、字段覆盖、结果计数和稳定顺序、无结果/空输入、精确实体打开及刷新后检索；E2E build/preview 未配置 Supabase URL/Publishable Key，并断言无 Supabase 请求。该结果不代表云端用户隔离或跨设备索引刷新已验收。真实 Supabase 用户隔离、云端私有附件及两设备网络竞态仍需逐项补充；Recovery mode 的本地 UI 闭环已由 PR #33 浏览器验收，云端恢复/双设备恢复仍需专用测试账号验收。
+知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计已由 PR #35 验收；知识库完整 toolbar 矩阵已由 PR #37 Run #159 验收（本地 IndexedDB 模式，无 Supabase 外部请求），覆盖旧版工具栏操作、格式组合、有效/无效输入、保存重载与媒体下载。全局搜索页面级跨模块行为已由 PR #38 Run #165 Chromium 验收，并由 Run #167 对归档文档提交复验：在隔离本地工作区内验证三类对象检索、字段覆盖、结果计数和稳定顺序、无结果/空输入、精确实体打开及刷新后检索；E2E build/preview 未配置 Supabase URL/Publishable Key，并断言无 Supabase 请求。PR #38 已合并至 main（merge commit `0b2a694e236614f8398ac451161f1ac6b134a2df`），合并后 Pages Run #168 build/deploy 均成功。该结果不代表云端用户隔离或跨设备索引刷新已验收。真实 Supabase 用户隔离、云端私有附件及两设备网络竞态仍需逐项补充；Recovery mode 的本地 UI 闭环已由 PR #33 浏览器验收，云端恢复/双设备恢复仍需专用测试账号验收。
 
 
 ## 立即永久删除行为已补回
