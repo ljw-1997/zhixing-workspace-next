@@ -399,6 +399,43 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } finally { loading.value = false; }
   }
 
+  async function resetDamagedWorkspace(originalExported: boolean): Promise<void> {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (!recoveryRequired.value) throw new Error('当前工作区不处于数据恢复保护模式。');
+    if (!originalExported) throw new Error('请先下载原始本地数据，再初始化空工作区。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+
+    const previousWorkspace = workspace.value;
+    loading.value = true;
+    error.value = '';
+    try {
+      const baseline = await getWorkspaceRow();
+      const row = await replaceWorkspaceIfFingerprint(
+        defaultWorkspace() as WorkspaceV5,
+        'fresh',
+        baseline?.fingerprint ?? null,
+        '用户下载原始恢复数据后，明确放弃损坏工作区并初始化空工作区',
+      );
+      updateFromRow(row);
+      legacyUpdateAvailable.value = false;
+      recoveryRequired.value = false;
+      mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
+      recordUndoItems.value = [];
+      undoTimers.forEach((timer) => clearTimeout(timer));
+      undoTimers.clear();
+      persistUndoQueue([]);
+      clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
+    } catch (cause) {
+      error.value = (cause as Error).message || '恢复模式下初始化空工作区失败。';
+      throw cause;
+    } finally {
+      loading.value = false;
+    }
+  }
+
   async function resetWorkspace(expectedFingerprint: string): Promise<void> {
     if (!initialized.value) await init();
     const previousWorkspace = workspace.value;
@@ -1082,7 +1119,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, resetWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
+    init, refreshFromLegacy, importJson, resetWorkspace, resetDamagedWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
