@@ -11,10 +11,10 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'database_bytes', COALESCE((
-      SELECT SUM(pg_catalog.pg_database_size(d.datname))::bigint
-      FROM pg_catalog.pg_database AS d
-    ), 0),
+    'database_bytes', COALESCE(
+      pg_catalog.pg_database_size(pg_catalog.current_database()),
+      0
+    ),
     'workspace_table_bytes', COALESCE(
       pg_catalog.pg_total_relation_size(
         pg_catalog.to_regclass('public.embedded_learning_workspaces')
