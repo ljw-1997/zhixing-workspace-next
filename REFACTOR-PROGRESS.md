@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ 73b396a0193bc13451597e107dc4fe742cff94d6`（PR #42 日常记录日历验收合并后）
-本轮开始主线：`main @ af87f18854b12bbae94c24fd7469c4fa0c5bfce7`
-本轮完成批次：PR #42 日常记录月历/日期/领域筛选 Chromium 验收（Run #180 success；合并后 Pages Run #181 build/deploy success）
+最近已完成主线基线：`main @ 15b92a346cf918947de9edf87a6d8c5db67ffac5`（PR #43 重构进度归档合并后）
+本轮开始主线：`main @ 15b92a346cf918947de9edf87a6d8c5db67ffac5`
+当前批次：PR #44 首页功能等价性补齐（代码 head Run #187 success；文档最终提交与合并后 Pages 部署待核验）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -250,6 +250,24 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 测试 fixture 使用相对于浏览器当前日期动态生成的日期，并避免把“其他日期”固定为昨天，防止月初跨月导致本月汇总不稳定。
 - E2E bundle 构建时 Supabase URL / Publishable Key 为空；断言不产生 Supabase 请求。此次只补充本地浏览器验收和 CI，不修改业务逻辑、Workspace Schema、Supabase Auth/RLS/Bucket/Edge Function、生产用户数据、Storage 对象或旧版 runtime。
 - 真实云端 Auth/RLS、跨标签/双设备 CAS、断网恢复与 disposable Storage 清理验收仍未完成；不得将本地浏览器通过等同于云端/多设备验收。
+
+
+## 15. 最近完成候选批次：首页最近知识、常用资源与快捷创建等价性补齐
+
+**状态：代码与页面级验收通过；PR #44 文档最终提交 CI / 合并 / Pages 发布待核验**
+
+- PR：[ #44 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/44)，分支 `refactor/phase24-dashboard-recent-content-parity`。
+- 本轮开始主线：`15b92a346cf918947de9edf87a6d8c5db67ffac5`（PR #43 已合并）。
+- PR 代码验收 head：`9210a2dc0aff4f17d08d9553ee94b6f91f687b97`；GitHub Actions [Run #187](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48808446221) success。
+- 对照旧版 `public/legacy/app.js::renderDashboard()`，确认旧版首页包含最近 3 张知识卡片（按 updatedAt/createdAt 倒序）、前 3 条收藏资源（按原 collection 顺序）、最近 5 条日常记录、最近动态/知识/资源的精确跳转，以及新增记录、新建知识卡片快捷入口。此前 Vue 首页只有统计和最近记录，知识/资源数量虽有展示，却缺少对应内容列表；首页也没有快捷新建知识卡片入口。
+- 恢复 `DashboardView.vue` 的最近沉淀、常用资源卡片、内容摘要、空状态及链接；保留旧版最近知识排序与资源 collection 顺序，不改变 Workspace V5 Schema。
+- 首页最近记录、知识卡片、资源条目分别通过对应模块现有的 route query watcher 打开准确详情；新增日常记录按领域卡片传入领域，知识卡片快捷创建使用 `KnowledgeView.vue` 的 `create=1` 路由入口，仍经过原表单、验证、保存 Store 与 IndexedDB 路径。
+- 首页展示本周记录/投入、三领域数量、四项工作区计数等既有统计逻辑维持不变；最近内容只做展示与路由跳转，不创建第二份缓存或并行数据源。
+- 新增 `tests/e2e/vue-dashboard-smoke.py` 并接入 `.github/workflows/pages.yml`。隔离 Chromium 测试覆盖首页三类空状态、两个快捷新建入口、各领域快捷记录创建、本周/领域统计、工作区计数、最近 5 条记录/3 张知识卡片/3 条资源顺序、点击后准确打开详情、刷新后 IndexedDB 持久化，并断言无页面异常及无 Supabase 请求。
+- PR #44 Run #185 首次失败：详情弹窗存在顶部及底部两个同名“关闭”按钮，测试 selector 未限定目标；将其限定为详情操作区的底部关闭按钮。Run #186 再次失败：Playwright 对 3 个资源行集合执行单元素级 not-to-contain-text 产生 strict-mode 错误；改为过滤第四条资源的 locator 并断言匹配数量为 0。没有通过放宽断言来规避问题。
+- Run #187：TypeScript、Node/Vitest、旧版 Node、生产构建、旧版 Chromium、Vue workspace/dashboard/records-calendar/global-search/profile-preference/knowledge toolbar 全部 success。
+- 本批未修改 Supabase 生产 Auth/RLS/Bucket/Edge Function、生产用户数据、Storage 对象、Workspace V5 Schema 或旧版 runtime；CI E2E bundle 清空 Supabase URL / Publishable Key，并断言无 Supabase 请求。
+- 本批为页面/本地工作区等价性证据，不代表真实 Auth/RLS、多用户隔离、云端同步或跨设备首页数据刷新已完成。
 
 ## 13. 每次继续的执行门槛
 
