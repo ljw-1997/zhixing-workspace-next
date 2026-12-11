@@ -108,7 +108,6 @@ import {
   removeVerifiedLegacyCleanupQueuePaths,
 } from '../src/domain/media/cloud-media-utils.mjs';
 
-const cleanupNow = Date.parse('2026-12-11T12:00:00.000Z');
 const oldCleanupEntry = (extra = {}) => ({
   path: `${OWNER}/old-attachment.pdf`,
   size: 4096,
@@ -129,8 +128,8 @@ test('manual cleanup makes complete-scan orphans eligible immediately without ag
     updatedAt: '2026-12-11T11:59:59.000Z',
   })), true);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({
-    createdAt: candidate.createdAt,
-    updatedAt: candidate.updatedAt,
+    createdAt: '',
+    updatedAt: 'invalid',
   })), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenced: true })), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenceCount: 1 })), false);
@@ -143,7 +142,7 @@ test('cleanup batches are capped at 100 and preserve Storage identity metadata',
   const entries = Array.from({ length: 125 }, (_, index) => oldCleanupEntry({
     path: `${OWNER}/old-${index}.pdf`,
   }));
-  const batch = selectCloudMediaCleanupBatch(entries, cleanupNow);
+  const batch = selectCloudMediaCleanupBatch(entries);
   assert.equal(MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE, 100);
   assert.equal(batch.length, 100);
   assert.deepEqual(batch[0], {
@@ -232,8 +231,8 @@ test('Storage timestamps remain exact snapshot metadata but never impose an age 
   assert.deepEqual(selectCloudMediaCleanupBatch([candidate]), [{
     path: candidate.path,
     size: candidate.size,
-    createdAt: '',
-    updatedAt: 'invalid',
+    createdAt: candidate.createdAt,
+    updatedAt: candidate.updatedAt,
   }]);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate }), true);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, {
