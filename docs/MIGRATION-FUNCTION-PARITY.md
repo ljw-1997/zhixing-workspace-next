@@ -22,7 +22,7 @@
 | 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化 | Dexie/IndexedDB、`mediaStore.mjs`、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` | 待完成 |
 | JSON 备份 | 导出/导入结构化工作区（不包含媒体二进制） | `SettingsView.vue`、`workspaceMigration.ts` | 领域/Store 合同 + Vue Chromium 下载、V5 导入、损坏文件拒绝及刷新恢复 | 浏览器验收通过；附件二进制归档由 ZIP 承担 |
 | 完整 ZIP | 附件收集、manifest、CRC32、边界校验、恢复及媒体复用 | `workspaceZipBackupService`、ZIP archive services | ZIP 单元/合同测试 + Vue Chromium 下载、manifest/字节/CRC 校验、损坏归档 fail-closed、全新 IndexedDB 环境恢复与刷新后下载 | 本地 ZIP 全链路浏览器验收通过；云端媒体仍待专用账号验收 |
-| 数据恢复 | 损坏数据保护、快照导出、Recovery snapshot、完整恢复、重置 | `RecoveryRequiredView.vue`、Workspace store、Settings | `recovery-mode-ui.test.mjs`、`workspace-reset.test.mjs` | 待完成 |
+| 数据恢复 | 损坏数据保护、原始快照导出、Recovery snapshot、JSON/ZIP 恢复、显式空工作区重置 | `RecoveryRequiredView.vue`、Workspace store、Settings | `recovery-mode-ui.test.mjs`、`workspace-reset.test.mjs` + Vue Chromium 损坏 localStorage、原文下载、无效备份拒绝、JSON/ZIP 恢复和重置验收 | Vue Recovery mode UI 闭环浏览器验收通过；真实账号/多设备恢复另验 |
 | Supabase 认证 | 配置、注册、登录、退出、密码找回/更新 | `SettingsView.vue`、Supabase Auth service | `auth-capacity-contract.test.mjs` | 真实邮件/会话待验收 |
 | 首次云迁移 | 明确选择首次上传/恢复方向 | sync coordinator、Settings | `sync-coordinator-contract.test.mjs` | 待完成 |
 | 多设备同步 | Realtime、revision CAS、过期 revision 冲突保护 | `workspaceSyncCoordinator.ts`、Supabase workspace service | sync coordinator 与 conflict-resolution 合同测试 | 两设备真实验收待完成 |
@@ -74,7 +74,7 @@
 
 PR #27 至 PR #29 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，覆盖日常记录创建/编辑/删除撤销与 IndexedDB 留存、记账人创建及支出录入、资源收藏新增/编辑/URL 校验/重复拦截/筛选/撤销，以及知识卡片富文本新增/编辑/搜索/持久化/删除撤销。PR #30 继续覆盖结构化 JSON 备份下载、Schema V5 有效包导入、损坏 JSON 拒绝且原工作区不变、刷新后恢复，并确认 JSON 中的本地媒体引用可继续解析。PR #31 进一步覆盖完整 ZIP 导出、manifest 与媒体原始字节/CRC32 校验、篡改附件后 fail-closed、全新浏览器配置下恢复本地图片和文本附件、刷新后图片解码与附件精确下载。PR #29 还覆盖未登录模式的本地图片/文本附件写入 IndexedDB、SVG 图片输入拒绝、刷新后图片解码、附件下载，以及卡片删除撤销后的媒体引用恢复。GitHub Actions 同时运行既有的 V21.2.10 浏览器回归，明确区分“旧版行为基线”和“Vue 新应用回归”。
 
-知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计、完整富文本工具矩阵、恢复模式及多设备同步仍需逐项补充；真实 Supabase 用户隔离及两设备网络竞态仍需使用专用测试账号验收。
+知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计、完整富文本工具矩阵、真实 Supabase 用户隔离及两设备网络竞态仍需逐项补充；Recovery mode 的本地 UI 闭环已由 PR #33 浏览器验收，云端恢复/双设备恢复仍需专用测试账号验收。
 
 
 ## 立即永久删除行为已补回

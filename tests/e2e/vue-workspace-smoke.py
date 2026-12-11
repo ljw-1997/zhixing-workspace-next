@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Browser smoke test for the Vue workspace using an isolated local profile."""
 import binascii
+import copy
 import json
 import os
 import struct
@@ -39,6 +40,50 @@ def wait_for_preview() -> None:
         time.sleep(0.5)
     raise RuntimeError(f"Vue preview did not become available at {BASE_URL}: {last_error}")
 
+
+
+def start_recovery_profile(browser, damaged_raw: str, page_errors: list[str]):
+    """Create a fresh local profile, then corrupt only its legacy mirror to enter Recovery mode."""
+    context = browser.new_context(viewport={"width": 1440, "height": 1000})
+    page = context.new_page()
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    page.goto(BASE_URL, wait_until="networkidle")
+    expect(page.locator(".app-frame")).to_be_visible(timeout=15000)
+    page.evaluate(
+        "(raw) => window.localStorage.setItem('embedded-lab-workspace-v1', raw)",
+        damaged_raw,
+    )
+    page.reload(wait_until="networkidle")
+    expect(page.locator(".recovery-page")).to_be_visible(timeout=15000)
+    expect(page.locator("#recovery-title")).to_have_text("本地工作区无法安全读取")
+    return context, page
+
+
+def recovery_snapshot_contains(page, raw: str) -> bool:
+    """Read (never mutate) the Dexie recovery object store to prove the damaged bytes remain."""
+    return page.evaluate(
+        """raw => new Promise((resolve, reject) => {
+          const request = indexedDB.open('zhixing-workspace-next');
+          request.onerror = () => reject(request.error || new Error('Unable to open recovery database'));
+          request.onsuccess = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('recovery')) {
+              db.close();
+              resolve(false);
+              return;
+            }
+            const tx = db.transaction('recovery', 'readonly');
+            const rows = tx.objectStore('recovery').getAll();
+            rows.onerror = () => { db.close(); reject(rows.error); };
+            rows.onsuccess = () => {
+              const found = rows.result.some(row => row && row.raw === raw);
+              db.close();
+              resolve(found);
+            };
+          };
+        })""",
+        raw,
+    )
 
 def main() -> None:
     wait_for_preview()
@@ -594,10 +639,173 @@ def main() -> None:
             finally:
                 restore_context.close()
 
+            # Recovery mode is a distinct boot path. Start with a valid IndexedDB
+            # baseline, corrupt only the legacy localStorage mirror, and verify that
+            # the original bytes are preserved until a deliberate recovery action.
+            damaged_legacy_raw = '{"version":5,"profileName":"E2E damaged legacy snapshot"'
+            reset_context, reset_page = start_recovery_profile(browser, damaged_legacy_raw, page_errors)
+            try:
+                recovery_page = reset_page.locator(".recovery-page")
+                reset_button = recovery_page.get_by_role("button", name="放弃损坏数据并初始化空工作区")
+                expect(reset_button).to_be_disabled()
+                with reset_page.expect_download(timeout=10000) as raw_download_info:
+                    recovery_page.get_by_role("button", name="下载原始本地数据").click()
+                raw_download = raw_download_info.value
+                assert raw_download.suggested_filename.endswith(".txt")
+                with open(raw_download.path(), "rb") as original_file:
+                    assert original_file.read().decode("utf-8") == damaged_legacy_raw
+                expect(reset_button).to_be_enabled()
+                reset_page.once("dialog", lambda dialog: dialog.accept())
+                reset_button.click()
+                expect(reset_page.locator(".recovery-page")).to_have_count(0, timeout=15000)
+                expect(reset_page.locator(".app-global-search")).to_be_visible(timeout=10000)
+                assert recovery_snapshot_contains(reset_page, damaged_legacy_raw), (
+                    "Reset must retain the original damaged Recovery snapshot."
+                )
+                reset_navigation = reset_page.get_by_role("navigation", name="主导航")
+                reset_navigation.get_by_role("link", name="设置与数据").click()
+                reset_settings = reset_page.locator(".settings-page")
+                reset_workspace_panel = reset_settings.locator(".panel").filter(has_text="本地工作区")
+                expect(reset_workspace_panel.locator('input[autocomplete="nickname"]')).to_have_value("朋友")
+                reset_page.reload(wait_until="networkidle")
+                expect(reset_page.locator(".recovery-page")).to_have_count(0)
+                expect(reset_page.locator(".app-frame")).to_be_visible()
+            finally:
+                reset_context.close()
+
+            # Recovery JSON rejects malformed input without leaving Recovery mode,
+            # then restores a valid V5 workspace while retaining the original snapshot.
+            damaged_json_raw = '{"version":5,"profileName":"E2E damaged JSON recovery"'
+            recovery_json_context, recovery_json_page = start_recovery_profile(
+                browser, damaged_json_raw, page_errors
+            )
+            try:
+                recovery_json_page.once("dialog", lambda dialog: dialog.accept())
+                recovery_json_page.locator(
+                    '.recovery-page input[type="file"][accept="application/json,.json"]'
+                ).set_input_files({
+                    "name": "e2e-invalid-recovery.json",
+                    "mimeType": "application/json",
+                    "buffer": b"{ invalid recovery JSON",
+                })
+                expect(recovery_json_page.locator(".recovery-page .inline-warning[role='alert']")).to_contain_text(
+                    "备份文件不是有效的 JSON", timeout=10000
+                )
+                expect(recovery_json_page.locator(".recovery-page")).to_be_visible()
+                assert recovery_snapshot_contains(recovery_json_page, damaged_json_raw)
+
+                recovery_json_backup = dict(json_backup)
+                recovery_json_state = dict(json_backup["state"])
+                recovery_json_state["profileName"] = "E2E Recovery JSON 已恢复"
+                recovery_json_state["notes"] = []
+                recovery_json_backup["state"] = recovery_json_state
+                recovery_json_bytes = json.dumps(
+                    recovery_json_backup, ensure_ascii=False
+                ).encode("utf-8")
+                recovery_json_page.once("dialog", lambda dialog: dialog.accept())
+                recovery_json_page.locator(
+                    '.recovery-page input[type="file"][accept="application/json,.json"]'
+                ).set_input_files({
+                    "name": "e2e-valid-recovery.json",
+                    "mimeType": "application/json",
+                    "buffer": recovery_json_bytes,
+                })
+                expect(recovery_json_page.locator(".recovery-page")).to_have_count(0, timeout=15000)
+                assert recovery_snapshot_contains(recovery_json_page, damaged_json_raw)
+                recovery_json_navigation = recovery_json_page.get_by_role("navigation", name="主导航")
+                recovery_json_navigation.get_by_role("link", name="设置与数据").click()
+                recovery_json_settings = recovery_json_page.locator(".settings-page")
+                recovery_json_workspace = recovery_json_settings.locator(".panel").filter(has_text="本地工作区")
+                expect(recovery_json_workspace.locator('input[autocomplete="nickname"]')).to_have_value(
+                    "E2E Recovery JSON 已恢复"
+                )
+                recovery_json_page.reload(wait_until="networkidle")
+                expect(recovery_json_page.locator(".recovery-page")).to_have_count(0)
+                expect(
+                    recovery_json_page.locator(".settings-page .panel").filter(has_text="本地工作区")
+                    .locator('input[autocomplete="nickname"]')
+                ).to_have_value("E2E Recovery JSON 已恢复", timeout=10000)
+            finally:
+                recovery_json_context.close()
+
+            # Recovery ZIP rejects CRC-damaged archives without abandoning protection,
+            # then restores the intact archive including binaries in this fresh profile.
+            damaged_zip_raw = '{"version":5,"profileName":"E2E damaged ZIP recovery"'
+            recovery_zip_context, recovery_zip_page = start_recovery_profile(
+                browser, damaged_zip_raw, page_errors
+            )
+            try:
+                with recovery_zip_page.expect_download(timeout=10000) as recovery_raw_info:
+                    recovery_zip_page.locator(".recovery-page").get_by_role(
+                        "button", name="下载原始本地数据"
+                    ).click()
+                recovery_raw_download = recovery_raw_info.value
+                with open(recovery_raw_download.path(), "rb") as original_file:
+                    assert original_file.read().decode("utf-8") == damaged_zip_raw
+
+                recovery_zip_input = recovery_zip_page.locator(
+                    '.recovery-page input[type="file"][accept="application/zip,.zip"]'
+                )
+                recovery_zip_page.once("dialog", lambda dialog: dialog.accept())
+                recovery_zip_input.set_input_files({
+                    "name": "e2e-damaged-recovery.zip",
+                    "mimeType": "application/zip",
+                    "buffer": bytes(damaged_zip_bytes),
+                })
+                expect(recovery_zip_page.locator(".recovery-page .inline-warning[role='alert']")).to_contain_text(
+                    "ZIP 文件校验失败", timeout=15000
+                )
+                expect(recovery_zip_page.locator(".recovery-page")).to_be_visible()
+                assert recovery_snapshot_contains(recovery_zip_page, damaged_zip_raw)
+
+                recovery_zip_page.once("dialog", lambda dialog: dialog.accept())
+                recovery_zip_input.set_input_files({
+                    "name": "e2e-valid-recovery.zip",
+                    "mimeType": "application/zip",
+                    "buffer": valid_zip_bytes,
+                })
+                expect(recovery_zip_page.locator(".recovery-page")).to_have_count(0, timeout=20000)
+                assert recovery_snapshot_contains(recovery_zip_page, damaged_zip_raw)
+                recovery_zip_navigation = recovery_zip_page.get_by_role("navigation", name="主导航")
+                recovery_zip_navigation.get_by_role("link", name="知识库").click()
+                recovery_zip_card = recovery_zip_page.locator(".knowledge-card").filter(
+                    has_text=edited_knowledge_title
+                )
+                expect(recovery_zip_card).to_be_visible(timeout=15000)
+                recovery_zip_card.locator(".knowledge-card-open").click()
+                recovery_zip_detail = recovery_zip_page.get_by_role("dialog", name="知识卡片详情")
+                recovery_zip_editor = recovery_zip_detail.locator(
+                    ".knowledge-detail-body .knowledge-editor-surface"
+                )
+                expect(recovery_zip_editor.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+                recovery_zip_page.wait_for_function(
+                    "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                    timeout=10000,
+                )
+                recovery_zip_page.reload(wait_until="networkidle")
+                recovery_zip_card = recovery_zip_page.locator(".knowledge-card").filter(
+                    has_text=edited_knowledge_title
+                )
+                expect(recovery_zip_card).to_be_visible(timeout=10000)
+                recovery_zip_card.locator(".knowledge-card-open").click()
+                recovery_zip_detail = recovery_zip_page.get_by_role("dialog", name="知识卡片详情")
+                recovery_zip_editor = recovery_zip_detail.locator(
+                    ".knowledge-detail-body .knowledge-editor-surface"
+                )
+                recovery_zip_attachment = recovery_zip_editor.locator(".knowledge-attachment-node")
+                with recovery_zip_page.expect_download(timeout=10000) as recovery_download_info:
+                    recovery_zip_attachment.click()
+                recovery_download = recovery_download_info.value
+                assert recovery_download.suggested_filename == "e2e-knowledge-attachment.txt"
+                with open(recovery_download.path(), "rb") as downloaded_file:
+                    assert downloaded_file.read() == attachment_bytes
+            finally:
+                recovery_zip_context.close()
+
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger, resources, knowledge local media, JSON V5 round-trip, full ZIP export/CRC rejection/fresh-profile restore, exact attachment download, reload, and delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger, resources, knowledge local media, JSON V5 and full ZIP recovery, damaged snapshot download/reset, malformed recovery rejection, fresh-profile media restore, CRC fail-closed, reload, and delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()
