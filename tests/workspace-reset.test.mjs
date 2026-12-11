@@ -51,21 +51,26 @@ test('workspace reset fails closed for drafts, conflicts, external changes and i
 });
 
 test('the reset UI uses the atomic JSON import path and serializes against automatic sync', async () => {
-  const [settings, migration, normalizer, coordinator] = await Promise.all([
+  const [settings, store, repository, normalizer, coordinator] = await Promise.all([
     read('../src/views/SettingsView.vue'),
-    read('../src/services/workspaceMigration.ts'),
+    read('../src/stores/workspace.ts'),
+    read('../src/infrastructure/db/workspaceRepository.ts'),
     read('../src/domain/workspace/workspace-normalizer.mjs'),
     read('../src/services/workspaceSyncCoordinator.ts'),
   ]);
-  assert.match(settings, /const emptyWorkspace = defaultWorkspace\(\)/);
-  assert.match(settings, /await store\.importJson\(payload\)/);
+  assert.match(settings, /const baseline = await getWorkspaceRow\(\)/);
+  assert.match(settings, /await store\.resetWorkspace\(baseline\.fingerprint\)/);
+  assert.match(store, /async function resetWorkspace\(expectedFingerprint: string\)/);
+  assert.match(store, /replaceWorkspaceIfFingerprint\([\s\S]*?defaultWorkspace\(\)[\s\S]*?expectedFingerprint/);
+  assert.match(store, /assertLegacyMirrorMatches\(expectedFingerprint\)/);
+  assert.match(repository, /if \(!matchesBaseline\)/);
+  assert.match(repository, /database\.recovery\.add\(backup\)/);
   assert.match(settings, /acknowledgeExternalWorkspaceImport\(\)/);
   assert.match(settings, /beginManualWorkspaceSync\(\)/);
   assert.match(settings, /finally \{[\s\S]*endManualWorkspaceSync\(\)/);
   assert.match(settings, /window\.confirm\(confirmation\)/);
   assert.match(settings, /空工作区会在同步保护检查通过后自动推送/);
   assert.match(settings, /已上传的图片和附件文件不会被本操作删除/);
-  assert.match(migration, /saveWorkspace\(state, 'json-import', \{[\s\S]*overwrite: true[\s\S]*recoveryReason/);
   assert.match(normalizer, /profileName: '朋友'/);
   assert.match(normalizer, /ledgerCategories: DEFAULT_CATEGORIES/);
   assert.match(coordinator, /revision compare-and-swap/);
