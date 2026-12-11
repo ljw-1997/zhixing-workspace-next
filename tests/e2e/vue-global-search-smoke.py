@@ -138,7 +138,7 @@ def main() -> None:
             expect(page.locator(".workspace-search-result")).to_have_count(1)
             expect(page.locator(".workspace-search-result")).to_contain_text(resource_title)
 
-            submit_search("ZXRESOURCE_URL_ONLY")
+            submit_search("ZXRESOURCE-URL-ONLY")
             expect(page.locator(".workspace-search-result")).to_have_count(1)
             expect(page.locator(".workspace-search-result")).to_contain_text(resource_title)
 
