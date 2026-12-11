@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { DailyRecord, RecordDomain } from '../domain/workspace/types';
 import { currentLocalDate, buildMonthCalendar, shiftMonth, sortRecords, summarizeRecords, toLocalDate, toMonthKey } from '../domain/records/record-utils.mjs';
@@ -223,6 +223,13 @@ onMounted(() => {
     void router.replace({ name: 'records' });
   }
 });
+watch(() => route.query.recordId, (value) => {
+  if (typeof value !== 'string') return;
+  const record = store.workspace.records.find((item) => item.id === value);
+  if (record) openDetail(record);
+  void router.replace({ name: 'records' });
+}, { immediate: true });
+
 onBeforeUnmount(() => {
   if (ticker) clearInterval(ticker);
   window.removeEventListener('keydown', onGlobalKeydown);
