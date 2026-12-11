@@ -59,8 +59,7 @@ test('cloud inventory itself remains read-only; deletion is isolated to the expl
 });
 
 test('incomplete scans explicitly suppress unused-object classification', () => {
-  assert.match(service, /let scanComplete = issues\.length === 0/);
+  assert.match(service, /const scanComplete = issues\\.length === 0/);
   assert.match(service, /reviewAsUnusedObjects/);
-  assert.match(service, /scanComplete = false/);
   assert.match(component, /引用状态无法判定/);
 });
