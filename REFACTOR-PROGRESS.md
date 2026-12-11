@@ -4,7 +4,8 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-当前主线基线（本轮开始）：`main @ 0629ec368dead2f17f74ea978914a68ad5897c8d`
+本轮开始主线：`0629ec368dead2f17f74ea978914a68ad5897c8d`
+本轮完成主线：`main @ e52dd9076a024a4fe041d9a457c89cf2196054be`
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -45,7 +46,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 3. 之前工程师已完成的主要工程阶段
 
-这一节汇总 PR #1–#32 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
+这一节汇总 PR #1–#33 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
 
 | PR | 已完成工作 |
 |---|---|
@@ -81,6 +82,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | [#30](https://github.com/ljw-1997/zhixing-workspace-next/pull/30) | 增加 JSON V5 备份下载、有效导入、损坏文件拒绝、刷新恢复和本地媒体引用保留验收。 |
 | [#31](https://github.com/ljw-1997/zhixing-workspace-next/pull/31) | 增加完整 ZIP manifest/CRC/媒体字节核验、损坏归档 fail-closed、全新浏览器 IndexedDB 媒体恢复验收。 |
 | [#32](https://github.com/ljw-1997/zhixing-workspace-next/pull/32) | 建立根目录进度文件并记录 PR #31/CI/Pages 完成状态；本轮将其升级为全项目总进度台账。 |
+| [#33](https://github.com/ljw-1997/zhixing-workspace-next/pull/33) | 为已迁入 Vue 的 Recovery mode 增加隔离 Chromium 端到端验收：损坏快照下载、下载前禁用空白重置、无效 JSON/ZIP fail-closed、有效 JSON/ZIP 恢复、附件刷新后下载；同时补全项目级总进度交接文档。 |
 
 ### 3.1 关键历史阶段说明
 
@@ -88,7 +90,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - **Phase 8–9：媒体生命周期和同步协调。** 媒体引用图覆盖当前工作区、远端工作区、Recovery、Undo、编辑器草稿、跨标签租约和旧版队列；同步协调器管理 Realtime、轮询、外部更新和 revision CAS。
 - **Phase 10–11：私有媒体传输、同步与安全清理。** 统一 Storage transport，媒体感知推送/恢复，持久核验队列、故障注入、RLS 只读检查、Auth/容量、手动清理、工作区重置和媒体回收。
 - **Phase 12 以后 / PR #20–#26：旧能力迁入 Vue。** 本地媒体、ZIP32、云媒体清理意图、本地回收、冲突解决、编辑器格式及损坏工作区 Recovery mode。
-- **PR #27–#32：功能回归和浏览器验收基础设施。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
+- **PR #27–#33：功能回归和浏览器验收基础设施。** 旧版 Node/Chromium 基线纳入 CI；Vue E2E 逐项覆盖日常记录、记账基础、资源、知识库、媒体、JSON 和 ZIP。
 
 ## 4. 各业务域总体状态（实现与验收分开记录）
 
@@ -106,7 +108,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | 本地持久化 | 已迁移，IndexedDB 为主存储 | Schema V5、fingerprint、媒体合同和浏览器刷新测试 | 关闭浏览器重启、真实 HTTPS、跨设备迁移演练 |
 | JSON 备份 | 已迁移 | PR #30 浏览器验收 | JSON 不包含媒体二进制，完整附件必须用 ZIP |
 | 完整 ZIP | ZIP32 服务已迁移 | PR #31 manifest/CRC/路径/原始字节、损坏归档拒绝、新 IndexedDB 恢复及刷新下载 | 旧版归档真实样本和云端私有附件 ZIP 导入/导出账号验收 |
-| Recovery mode | 已迁移（PR #26） | UI/Store/Reset Node 合同测试 | 本轮补 Recovery 页面真实 Chromium 闭环；云端/跨设备损坏恢复仍待真实测试 |
+| Recovery mode | 已迁移（PR #26） | Node 合同测试 + PR #33 Vue Chromium 原始快照导出、空白重置保护、坏 JSON/ZIP 拒绝、有效 JSON/ZIP 恢复和刷新后附件下载 | 本地 Recovery mode UI 闭环浏览器验收通过；云端/跨设备损坏恢复仍待真实测试 |
 | 同步协调器 | 已迁移核心机制 | coordinator、Realtime 生命周期、CAS、媒体故障注入及模拟浏览器合同 | 同浏览器双标签、两台真实设备 revision CAS、断网恢复和网络响应不确定结果 |
 | 云端媒体上传/下载 | owner-scoped private transport 已迁移 | private-media 与 storage 合同测试 | 两个真实 Auth 用户间上传/下载拒绝、字节级复用和签名 URL |
 | 本地媒体回收 | 安全回收逻辑已迁移 | 引用图/Undo/Recovery/租约合同 | 真浏览器多标签租约和真实 IndexedDB 长时间运行 |
@@ -131,31 +133,39 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 此前只读审查没有读取 Workspace JSONB 的个人业务内容，也没有执行 DDL/DML、Auth 设置更改、RLS 变更、Bucket 操作或上传/删除附件。后续继续保持此边界。
 
-## 6. 当前工作批次：Recovery mode 浏览器验收
+## 6. 最近完成批次：Recovery mode 浏览器验收与整体进度归档
 
-状态：进行中；尚未创建 PR。
-分支：`refactor/phase18-recovery-mode-browser-acceptance`
-分支基线：`0629ec368dead2f17f74ea978914a68ad5897c8d`
+**状态：已完成**
 
-本批只覆盖已迁入 Vue 的 Recovery mode UI：
-- 新浏览器配置建立基线后，仅损坏 legacy localStorage mirror，验证应用进入 RecoveryRequiredView 且不呈现普通编辑工作区。
-- 下载原始损坏数据，验证文件字节/内容与原始字符串一致；下载之前“初始化空工作区”保持禁用。
-- 试图导入损坏 JSON / CRC 损坏 ZIP，验证 fail closed、Recovery mode 不退出、原始 Recovery snapshot 仍在 IndexedDB。
-- 恢复有效 JSON V5 后验证页面退出 Recovery、工作区字段正确且刷新后仍有效。
-- 恢复有效 ZIP 后验证媒体在新 IndexedDB 中重建、图片解码、附件刷新后可精确下载。
-- 单独验证：用户下载原始数据后明确确认初始化空工作区，才能退出 Recovery；原始 Recovery snapshot 必须保留。
-- 本批更新根目录总进度、功能矩阵和回归 README。
+- PR：[ #33 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/33)，已于 2026-12-11 合并。
+- PR 功能分支 head：`6b5481412f496c17b6cb234d9ba4b7641cad2abf`。
+- PR 合并提交 / 当前业务主线：`e52dd9076a024a4fe041d9a457c89cf2196054be`；合并后已核实 `main` HEAD 完全一致。
+- PR CI #137：全部通过；Vue Chromium smoke 日志包含本批专用最终 PASS marker。
+- 合并后 Pages #138：build、deploy 均成功。
+- 本轮新增/更新文件：`tests/e2e/vue-workspace-smoke.py`、`docs/MIGRATION-FUNCTION-PARITY.md`、`legacy-tests/README.md`、`REFACTOR-PROGRESS.md`。
 
-安全边界：E2E 构建清空 Supabase URL / publishable key，只测本地 IndexedDB；不连接真实 Auth，不上传/删除 Supabase Storage，不改业务逻辑/Schema/RLS/Bucket/生产数据。
+本批 Recovery mode 浏览器验收：
+- 通过新浏览器 profile 初始化正常 IndexedDB，再仅损坏旧版 localStorage 镜像，确认进入 RecoveryRequiredView，而非继续呈现普通工作区。
+- 下载原始损坏数据，按字节核对导出文件与损坏原文一致；下载前“放弃损坏数据并初始化空工作区”按钮保持禁用。
+- 下载原始数据并明确确认重置后，创建空白工作区；原始 Recovery snapshot 仍留在 IndexedDB，重载后正常进入工作区。
+- 恢复模式导入非法 JSON：展示错误、拒绝替换、保持恢复保护、原始 Recovery snapshot 不丢失；导入有效 Workspace V5 JSON 后正常退出 Recovery，刷新后仍保留正确数据。
+- 恢复模式导入 CRC 损坏 ZIP：fail closed，保持恢复保护和原始 snapshot；导入有效完整 ZIP 后重新建立本地图片/附件，刷新后图片解码，文本附件按原文件名及二进制内容精确下载。
+- 浏览器最终日志标记：
+  `PASS: Vue daily records, ledger, resources, knowledge local media, JSON V5 and full ZIP recovery, damaged snapshot download/reset, malformed recovery rejection, fresh-profile media restore, CRC fail-closed, reload, and delete-undo browser acceptance.`
 
-## 7. 本批开始时的主线与发布状态
+安全边界：E2E bundle 构建时清空 Supabase URL / publishable key；本批只测试本地 IndexedDB 与 localStorage，不连接真实 Supabase Auth，不访问云端用户工作区，不上传/删除 Storage 对象，不改业务逻辑、Schema、RLS、Bucket 或生产数据。真实 Auth、云端附件恢复和跨设备恢复仍需专用测试账号。
 
-- `main`：`0629ec368dead2f17f74ea978914a68ad5897c8d`（PR #32 文档进度合并提交）。
-- PR #31 完整 ZIP 浏览器验收：CI #133 success，合并后 Pages #134 build/deploy success。
-- PR #32 总进度文档更新：CI #135 success，合并后 Pages #136 success。
-- PR #28–#32 与更早 PR #1–#27 均已合并 main。
+## 7. 本轮最终主线与发布状态
 
-## 8. 下一阶段候选顺序（完成本批之后）
+- 本轮开始 `main`：`0629ec368dead2f17f74ea978914a68ad5897c8d`（PR #32）。
+- PR #33 head：`6b5481412f496c17b6cb234d9ba4b7641cad2abf`；PR #33 merged commit：`e52dd9076a024a4fe041d9a457c89cf2196054be`。
+- PR #33 CI #137：success，包含 typecheck、unit/contracts、旧版 Node regression、生产构建、旧版 Chromium、隔离 Vue E2E bundle/preview 和 Recovery mode Vue Chromium smoke。
+- PR #33 合并后 Pages #138：build success、deploy success。
+- PR #31 完整 ZIP 浏览器验收：CI #133 success，Pages #134 build/deploy success。
+- PR #32 总进度首次建档：CI #135 success，Pages #136 success。
+- PR #28–#33 与更早 PR #1–#27 均已合并 main；当前 `main` HEAD 已核实等于 `e52dd9076a024a4fe041d9a457c89cf2196054be`。
+
+## 8. 下一阶段候选顺序（下一轮单批选择）
 
 1. 记账模板复用/编辑/删除与统计视图的 Vue 浏览器验收。
 2. 知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
