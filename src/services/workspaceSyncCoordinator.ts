@@ -645,3 +645,8 @@ export function hasActiveWorkspaceDraft(): boolean {
 export function clearPasswordRecoveryState() {
   state.value.passwordRecovery = false;
 }
+
+
+export function markPasswordRecoveryStarted() {
+  state.value.passwordRecovery = true;
+}
