@@ -1,5 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  createPrivateMediaReference,
+} from '../src/domain/media/private-media-utils.mjs';
+
+class MemoryStorage {
+  values = new Map();
+  getItem(key) { return this.values.has(key) ? this.values.get(key) : null; }
+  setItem(key, value) { this.values.set(key, String(value)); }
+  removeItem(key) { this.values.delete(key); }
+}
+
+const OWNER_A = '3b241101-e2bb-4255-8caf-4136c566a962';
+const OWNER_B = '5b241101-e2bb-4255-8caf-4136c566a964';
+const REF_A = createPrivateMediaReference(OWNER_A, '4b241101-e2bb-4255-8caf-4136c566a963.png');
+const REF_B = createPrivateMediaReference(OWNER_A, '6b241101-e2bb-4255-8caf-4136c566a965.pdf');
+
 import { readFile } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
@@ -104,6 +120,7 @@ test('the UI only starts manual cleanup after explicit confirmation and never sc
   assert.doesNotMatch(component, /onMounted\([^)]*cleanupCloudMedia/);
   assert.doesNotMatch(component, /24 小时|观察期|保护期/);
 });
+
 
 import {
   enqueueLegacyCleanupQueueReferences,
