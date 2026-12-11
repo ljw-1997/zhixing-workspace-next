@@ -1,6 +1,6 @@
 # V21.2.10 → Vue 功能移植验收矩阵
 
-基线：`main` @ `14cab16c4f58d3d74b2707f010ba9d2b962aff92`  
+基线：`main` @ `1fdd22cdf91c2f48fcb2f9d99c5b6981642064f3`  
 目标：逐项证明功能迁移，而不是仅确认 Vue 页面存在。
 
 状态定义：
@@ -15,8 +15,8 @@
 | 日常记录 | 新建、查看、编辑、删除、撤销、日期/领域筛选 | `RecordsView.vue`、`records-domain`、Workspace store | `records-domain.test.mjs` | 待完成 |
 | 记账 | 记账人、收支类别、事项模板、交易增改删、时间/人员/类型筛选、历史快照 | `LedgerView.vue`、ledger domain/store | `ledger-domain.test.mjs`、`ledger-store-contract.test.mjs` + PR #35 Vue Chromium：模板默认类别复用、模板改名/删除与交易历史快照、收入/支出/结余、类别/人员统计、月份/季度/全部时间和类型/人员筛选、刷新持久化 | 本地浏览器验收已通过；真实云端/跨设备账目验收待专用环境 |
 | 资源收藏 | 新建、编辑、删除、网址校验、分类标签、重复检查 | `ResourcesView.vue`、resources domain/store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` | 待完成 |
-| 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试 | 待完成 |
-| 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs` 与知识库合同测试；需继续核对按钮级行为 | 待完成 |
+| 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试；PR #37 Run #159 完整 toolbar parity matrix 通过 | 本地浏览器编辑/保存/重载/媒体验收已通过；真实 Auth/RLS、云端私有附件和跨设备验收待专用测试账号 |
+| 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格、代码块、媒体、撤销/重做 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs`、知识库合同测试；PR #37 Run #159：56 项旧版 toolbar 操作 + undo/redo、格式组合、输入校验、保存/重载和媒体下载 Chromium 矩阵通过 | 本地 toolbar 行为已由 Vue Chromium 矩阵验证；真实云端媒体/多用户仍待验收 |
 | 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs` | 待完成 |
 | 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` | 待完成 |
 | 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化 | Dexie/IndexedDB、`mediaStore.mjs`、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` | 待完成 |
@@ -74,7 +74,7 @@
 
 PR #27 至 PR #29 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，覆盖日常记录创建/编辑/删除撤销与 IndexedDB 留存、记账人创建及支出录入、资源收藏新增/编辑/URL 校验/重复拦截/筛选/撤销，以及知识卡片富文本新增/编辑/搜索/持久化/删除撤销。PR #30 继续覆盖结构化 JSON 备份下载、Schema V5 有效包导入、损坏 JSON 拒绝且原工作区不变、刷新后恢复，并确认 JSON 中的本地媒体引用可继续解析。PR #31 进一步覆盖完整 ZIP 导出、manifest 与媒体原始字节/CRC32 校验、篡改附件后 fail-closed、全新浏览器配置下恢复本地图片和文本附件、刷新后图片解码与附件精确下载。PR #29 还覆盖未登录模式的本地图片/文本附件写入 IndexedDB、SVG 图片输入拒绝、刷新后图片解码、附件下载，以及卡片删除撤销后的媒体引用恢复。GitHub Actions 同时运行既有的 V21.2.10 浏览器回归，明确区分“旧版行为基线”和“Vue 新应用回归”。
 
-知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计、完整富文本工具矩阵、真实 Supabase 用户隔离及两设备网络竞态仍需逐项补充；Recovery mode 的本地 UI 闭环已由 PR #33 浏览器验收，云端恢复/双设备恢复仍需专用测试账号验收。
+知识库与完整 ZIP 浏览器测试覆盖本地 IndexedDB 图片和文本附件流程，但不代表真实 Supabase Storage 验收：私有 Bucket 上传、字节级重复复用、两个 Auth 用户之间隔离、远程下载和远程删除仍需专用测试账号验证。JSON 仅保存媒体引用；ZIP 本地恢复已在全新浏览器配置中验证二进制重建。记账模板与统计已由 PR #35 验收；知识库完整 toolbar 矩阵已由 PR #37 Run #159 验收（本地 IndexedDB 模式，无 Supabase 外部请求），覆盖旧版工具栏操作、格式组合、有效/无效输入、保存重载与媒体下载。真实 Supabase 用户隔离、云端私有附件及两设备网络竞态仍需逐项补充；Recovery mode 的本地 UI 闭环已由 PR #33 浏览器验收，云端恢复/双设备恢复仍需专用测试账号验收。
 
 
 ## 立即永久删除行为已补回
