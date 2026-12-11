@@ -350,6 +350,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } finally { loading.value = false; }
   }
 
+  async function resetWorkspace(expectedFingerprint: string): Promise<void> {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+    if (legacyUpdateAvailable.value || recoveryRequired.value) {
+      throw new Error('当前存在尚未处理的旧版更新或恢复保护。为避免丢失数据，已阻止重置。');
+    }
+    if (hasInvalidFingerprint(expectedFingerprint)) {
+      throw new Error('重置缺少有效的本地工作区指纹。请重新读取后再确认。');
+    }
+
+    loading.value = true;
+    error.value = '';
+    try {
+      const row = await replaceWorkspaceIfFingerprint(
+        defaultWorkspace() as WorkspaceV5,
+        'json-import',
+        expectedFingerprint,
+        '用户确认恢复初始数据之前的自动 Recovery snapshot',
+        () => assertLegacyMirrorMatches(expectedFingerprint),
+      );
+      updateFromRow(row);
+      legacyUpdateAvailable.value = false;
+      recoveryRequired.value = false;
+      mirrorLegacyWorkspace(row.state);
+      // A whole-workspace reset invalidates every per-item Undo snapshot.
+      recordUndoItems.value = [];
+      undoTimers.forEach((timer) => clearTimeout(timer));
+      undoTimers.clear();
+      persistUndoQueue([]);
+      clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
+    } catch (cause) {
+      error.value = (cause as Error).message || '工作区重置失败。';
+      throw cause;
+    } finally {
+      loading.value = false;
+    }
+  }
+
   async function importJson(text: string) {
     loading.value = true;
     error.value = '';
@@ -981,7 +1021,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
+    init, refreshFromLegacy, importJson, resetWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,

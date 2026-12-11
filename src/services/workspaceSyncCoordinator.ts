@@ -937,6 +937,31 @@ export function acknowledgeExternalWorkspaceImport() {
   setMessage('外部工作区快照已导入本机；请重新读取云端版本并人工比较。');
 }
 
+/**
+ * A reset is a new local snapshot, not an external import. Preserve a previously
+ * verified auto-sync baseline so the empty workspace can be uploaded through the
+ * normal revision CAS. If Realtime observed another version during the reset,
+ * keep that conflict visible and do not schedule a push.
+ */
+export function acknowledgeWorkspaceReset() {
+  localFingerprint = currentFingerprint();
+  state.value.localDirty = Boolean(localFingerprint && localFingerprint !== acknowledgedFingerprint);
+  state.value.lastCheckedAt = new Date().toISOString();
+
+  if (state.value.remoteChanged || state.value.externalChange || state.value.passwordRecovery) {
+    setMessage('工作区已重置并留存本机恢复快照，但同步期间检测到云端或其他标签页变化。自动推送已暂停，请重新读取并人工比较。');
+    return;
+  }
+
+  if (state.value.autoSyncEnabled && state.value.remoteRevision !== null && state.value.remoteRevision > 0) {
+    setMessage('工作区已重置并留存本机恢复快照。空工作区将按当前已确认的云端 revision 自动推送，提交仍受 compare-and-swap 保护。');
+    if (state.value.localDirty) scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS);
+    return;
+  }
+
+  setMessage('工作区已重置并留存本机恢复快照。当前没有已确认的云端自动同步基线；请先读取并核对云端版本，首次迁移仍需手动确认。');
+}
+
 export async function pushWorkspaceWithRetry(
   snapshot: WorkspaceV5,
   expectedRevision: number,

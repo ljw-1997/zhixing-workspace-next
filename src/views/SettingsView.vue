@@ -21,8 +21,10 @@ import { prepareWorkspaceMediaForCloud, acknowledgePreparedWorkspaceMedia } from
 import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+import { getWorkspaceResetPolicy } from '../domain/workspace/reset-policy.mjs';
 import {
   acknowledgeExternalWorkspaceImport,
+  acknowledgeWorkspaceReset,
   acknowledgeLocalWorkspacePush,
   beginManualWorkspaceSync,
   endManualWorkspaceSync,
@@ -76,12 +78,77 @@ const sourceLabels: Record<string, string> = {
 };
 const sourceLabel = computed(() => sourceLabels[store.source] || store.source);
 
+function getCurrentResetPolicy() {
+  return getWorkspaceResetPolicy({
+    busy: busy.value || zipBusy.value,
+    legacyUpdateAvailable: store.legacyUpdateAvailable,
+    recoveryRequired: store.recoveryRequired,
+    remoteChanged: syncState.value.remoteChanged,
+    externalChange: syncState.value.externalChange,
+    autoPushInFlight: syncState.value.autoPushInFlight,
+    hasActiveDraft: hasActiveWorkspaceDraft(),
+    autoSyncEnabled: syncState.value.autoSyncEnabled,
+    remoteRevision: syncState.value.remoteRevision,
+  });
+}
+const resetPolicy = computed(getCurrentResetPolicy);
+
+
 watch(() => store.workspace.profileName, (value) => {
   if (!profileNameDirty.value) profileNameDraft.value = String(value || '朋友');
 }, { immediate: true });
 
 
 function clearMessages() { notice.value = ''; error.value = ''; }
+
+async function resetWorkspace() {
+  clearMessages();
+  const policy = getCurrentResetPolicy();
+  if (!policy.canReset) {
+    error.value = policy.blockedReason;
+    return;
+  }
+
+  const impact = policy.willSyncToCloud
+    ? '当前已建立云端自动同步基线。重置后，空工作区会在同步保护检查通过后自动推送到该账号云端，其他设备也会看到空工作区。'
+    : '当前没有可用的云端自动推送基线。本次只重置此浏览器的工作区，不会直接删除或覆盖云端数据。';
+
+  const confirmation = [
+    '确定恢复初始数据吗？',
+    '此操作会清空当前工作区中的日常记录、记账数据、知识卡片、资源收藏和个人称呼。',
+    '重置前的完整工作区会保存为本机恢复快照留档；这不是可下载的备份，也不能替代完整 ZIP 备份。',
+    '已上传的图片和附件文件不会被本操作删除；未引用媒体仍需经过保护期和人工核查。',
+    impact,
+    '建议先导出完整 ZIP 备份。此操作不能通过普通撤销恢复。',
+  ].join('\n\n');
+  if (!window.confirm(confirmation)) return;
+
+  if (!beginManualWorkspaceSync()) {
+    error.value = '自动推送正在进行，请等待当前提交完成后再重置。';
+    return;
+  }
+
+  clearMessages();
+  busy.value = true;
+  try {
+    const baseline = await getWorkspaceRow();
+    if (!baseline) throw new Error('本地工作区尚未初始化，不能执行重置。');
+    // The store uses IndexedDB fingerprint compare-and-swap and records the old
+    // workspace in the Recovery table in the same transaction.
+    await store.resetWorkspace(baseline.fingerprint);
+    acknowledgeWorkspaceReset();
+    remoteRevision.value = null;
+    remoteUpdatedAt.value = '';
+    notice.value = policy.willSyncToCloud
+      ? '工作区已重置。重置前的完整数据已保存为本机恢复快照；空工作区将按当前已确认的云端 revision 自动同步。附件原件未被删除。'
+      : '此浏览器的工作区已重置。重置前的完整数据已保存为本机 Recovery snapshot；云端数据未被直接修改。附件原件未被删除。';
+  } catch (cause) {
+    error.value = (cause as Error).message || '工作区重置失败。';
+  } finally {
+    endManualWorkspaceSync();
+    busy.value = false;
+  }
+}
 
 async function saveProfileName() {
   if (busy.value) return;
@@ -613,6 +680,16 @@ onMounted(async () => {
       <p v-if="zipProgress" class="small-note" role="status">{{ zipProgress }}</p>
       <p class="small-note">单个附件最大 50 MiB，完整 ZIP 最大 512 MiB，附件数量最多 9,999。登录时，恢复的媒体会上传到当前账号的私有 Storage；未登录时写入本机 IndexedDB。导入前会先暂存附件，只有工作区并发校验和原子替换成功后才保留。</p>
       <p class="small-note">恢复仅修改当前浏览器本地工作区，不会自动覆盖云端。恢复成功后如需云同步，请重新读取云端 revision 并人工确认推送。</p>
+    </section>
+
+    <section class="panel panel-subtle">
+      <div class="panel-heading"><div><p class="eyebrow">WORKSPACE RESET</p><h2>恢复初始数据</h2></div><span class="pill pill-muted">需二次确认</span></div>
+      <p class="muted">清空此工作区中的日常记录、记账、知识卡片、资源收藏及个人显示偏好。重置前会通过现有数据迁移事务，把完整旧工作区保存到本机 Recovery snapshot。</p>
+      <p class="small-note">图片和附件二进制不会随工作区重置而删除。它们会保留在本地媒体库或私有 Storage 中，之后只能通过媒体资产盘点与 24 小时保护期后的人工清理处理，避免误删仍被旧快照或其他设备使用的文件。</p>
+      <p v-if="resetPolicy.willSyncToCloud" class="inline-warning">当前已启用自动同步。确认重置后，空工作区会通过 revision compare-and-swap 推送到当前账号云端，并影响其他已登录设备。</p>
+      <p v-else class="small-note">当前没有可用的云端自动推送基线；本次重置只影响此浏览器，不会直接删除云端工作区。</p>
+      <p v-if="!resetPolicy.canReset" class="inline-warning">{{ resetPolicy.blockedReason }}</p>
+      <div class="button-row"><button class="button button-danger-ghost" :disabled="!resetPolicy.canReset || busy || zipBusy" @click="resetWorkspace">重置整个工作区</button></div>
     </section>
 
     <section class="panel">
