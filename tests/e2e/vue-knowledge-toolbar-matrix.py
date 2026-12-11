@@ -118,7 +118,7 @@ def main() -> None:
             for label, tag in mark_cases:
                 reset_selection(editor)
                 dialog.get_by_role("button", name=label).click()
-                expect(editor.locator(tag)).to_contain_text("Alpha")
+                expect(editor.locator(tag).filter(has_text="Alpha").first).to_contain_text("Alpha")
                 completed.append(label)
 
             # Clear-format must remove marks without dropping the selected text.
