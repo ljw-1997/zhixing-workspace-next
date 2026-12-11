@@ -77,6 +77,7 @@ export interface CloudMediaCleanupCandidate {
   size: number;
   createdAt: string;
   updatedAt: string;
+  unreferencedSince: string;
 }
 
 export interface CloudMediaCleanupRequest {
