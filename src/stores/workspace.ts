@@ -6,6 +6,7 @@ import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
 import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
+import { normalizeProfileName } from '../domain/profile/profile-utils.mjs';
 import { bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, replaceWorkspaceIfFingerprint, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
 
@@ -532,7 +533,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function updateProfileName(inputName: string): Promise<void> {
-    const profileName = String(inputName || '').trim().slice(0, 30) || '朋友';
+    const profileName = normalizeProfileName(inputName);
     await commitMutation((draft) => {
       draft.profileName = profileName;
     });
