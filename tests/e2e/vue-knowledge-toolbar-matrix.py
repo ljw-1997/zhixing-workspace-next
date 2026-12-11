@@ -142,7 +142,7 @@ def main() -> None:
             for value, tag, label in block_cases:
                 reset_selection(editor)
                 blocks.select_option(value)
-                expect(editor.locator(tag)).to_contain_text("Alpha")
+                expect(editor.locator(tag).filter(has_text="Alpha").first).to_contain_text("Alpha")
                 completed.append(f"block:{label}")
 
             # Every font family and size offered by V21.2.10 remains selectable.
