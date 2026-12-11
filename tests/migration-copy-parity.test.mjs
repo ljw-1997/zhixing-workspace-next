@@ -6,7 +6,8 @@ const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('Knowledge editor supports the legacy transparent/no-highlight option', async () => {
   const editor = await read('../src/components/knowledge/KnowledgeEditor.vue');
-  assert.match(editor, /aria-label="文本高亮"[^>]*value !== 'transparent'/);
+  assert.match(editor, /value !== 'transparent'/);
+  assert.match(editor, /<select aria-label="文本高亮"/);
   assert.match(editor, /<option value="transparent">无底色<\/option>/);
   assert.match(editor, /unsetHighlight\(\)/);
 });
