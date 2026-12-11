@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from './stores/workspace';
+import RecoveryRequiredView from './views/RecoveryRequiredView.vue';
 import { markPasswordRecoveryStarted, startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
 
 const store = useWorkspaceStore();
@@ -75,7 +76,7 @@ onBeforeUnmount(() => { stopSyncCoordinator?.(); stopSyncCoordinator = null; });
       <header class="topbar">
         <div class="topbar-heading"><span class="eyebrow">知行台 / WORKSPACE</span><h1>{{ pageTitle }}</h1></div>
         <div class="topbar-actions">
-          <form class="app-global-search" role="search" @submit.prevent="submitGlobalSearch">
+          <form v-if="!store.recoveryRequired" class="app-global-search" role="search" @submit.prevent="submitGlobalSearch">
             <span aria-hidden="true">⌕</span>
             <input v-model="searchText" type="search" aria-label="搜索整个工作区" placeholder="搜索记录、知识卡片、资源…" />
             <button type="submit">搜索</button>
@@ -89,14 +90,17 @@ onBeforeUnmount(() => { stopSyncCoordinator?.(); stopSyncCoordinator = null; });
       </header>
       <div v-if="store.loading && !store.initialized" class="loading-panel">正在安全读取本地工作区…</div>
       <template v-else>
-        <div v-if="store.error" class="error-panel" role="alert">
-          <b>工作区提示</b><p>{{ store.error }}</p>
-          <a :href="legacyHref">打开旧版完整工作台</a>
-        </div>
-        <div v-if="store.legacyMirrorError" class="error-panel" role="alert">
-          <b>兼容入口同步提示</b><p>{{ store.legacyMirrorError }}</p>
-        </div>
-        <RouterView />
+        <RecoveryRequiredView v-if="store.recoveryRequired" />
+        <template v-else>
+          <div v-if="store.error" class="error-panel" role="alert">
+            <b>工作区提示</b><p>{{ store.error }}</p>
+            <a :href="legacyHref">打开旧版完整工作台</a>
+          </div>
+          <div v-if="store.legacyMirrorError" class="error-panel" role="alert">
+            <b>兼容入口同步提示</b><p>{{ store.legacyMirrorError }}</p>
+          </div>
+          <RouterView />
+        </template>
       </template>
       <footer class="app-footer"><span>知行台 · 新架构阶段一</span><span>Vue 3 · TypeScript · IndexedDB</span></footer>
     </main>
