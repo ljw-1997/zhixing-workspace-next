@@ -113,23 +113,35 @@ function setTextStyle(attribute: 'fontFamily' | 'fontSize' | 'color' | 'backgrou
     else current.chain().focus().setMark('textStyle', { [attribute]: value }).run();
   });
 }
+function updateActiveListAlignment(current: NonNullable<typeof editor.value>, value: string) {
+  const { $from } = current.state.selection;
+  let transaction = current.state.tr;
+  let updated = false;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (['paragraph', 'listItem', 'bulletList', 'orderedList'].includes(node.type.name)) {
+      transaction = transaction.setNodeMarkup($from.before(depth), undefined, {
+        ...node.attrs,
+        textAlign: value,
+      });
+      updated = true;
+    }
+    if (node.type.name === 'bulletList' || node.type.name === 'orderedList') break;
+  }
+  if (updated) current.view.dispatch(transaction);
+}
+
 function setAlignment(value: string) {
   if (!['left', 'center', 'right', 'justify'].includes(value)) return;
   run(() => {
     const current = editor.value;
     if (!current) return;
-    const chain = current.chain().focus();
     if (current.isActive('bulletList') || current.isActive('orderedList')) {
-      const listType = current.isActive('bulletList') ? 'bulletList' : 'orderedList';
-      chain
-        .updateAttributes(listType, { textAlign: value })
-        .updateAttributes('listItem', { textAlign: value })
-        .updateAttributes('paragraph', { textAlign: value })
-        .run();
+      updateActiveListAlignment(current, value);
       return;
     }
     const target = current.isActive('heading') ? 'heading' : 'paragraph';
-    chain.updateAttributes(target, { textAlign: value }).run();
+    current.chain().focus().updateAttributes(target, { textAlign: value }).run();
   });
 }
 function toggleList(kind: 'bulletList' | 'orderedList') {
@@ -150,11 +162,7 @@ function toggleList(kind: 'bulletList' | 'orderedList') {
     if (kind === 'bulletList') current.chain().focus().toggleBulletList().run();
     else current.chain().focus().toggleOrderedList().run();
     if (!wasActive && alignment && current.isActive(kind)) {
-      current.chain().focus()
-        .updateAttributes(kind, { textAlign: alignment })
-        .updateAttributes('listItem', { textAlign: alignment })
-        .updateAttributes('paragraph', { textAlign: alignment })
-        .run();
+      updateActiveListAlignment(current, alignment);
     }
   });
 }
