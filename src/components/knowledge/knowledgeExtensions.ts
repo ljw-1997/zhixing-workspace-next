@@ -107,7 +107,7 @@ export const KnowledgeTextAlign = Extension.create({
   name: 'knowledgeTextAlign',
   addGlobalAttributes() {
     return [{
-      types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'],
+      types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'listItem'],
       attributes: {
         textAlign: {
           default: null,
