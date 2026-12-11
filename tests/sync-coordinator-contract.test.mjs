@@ -76,13 +76,16 @@ test('local changes schedule media-aware automatic push only after a trusted rem
   assert.ok(!coordinator.includes('store.applyRemote('));
 });
 
-test('first upload remains manual and auto sync disables on remote or local conflicts', () => {
+test('first upload remains manual and auto sync disables on remote or local conflicts', async () => {
+  const policy = await read('../src/domain/workspace/auto-sync-utils.mjs');
   assert.ok(coordinator.includes('function enableAutomaticSync()'));
   assert.ok(coordinator.includes('state.value.remoteRevision < 1'));
   assert.ok(coordinator.includes('function markRemoteWorkspaceConflict('));
   assert.ok(coordinator.includes('function markExternalChange('));
   assert.ok(coordinator.includes('disableAutomaticSync()'));
-  assert.ok(coordinator.includes('remoteRevision > 0'));
+  assert.match(coordinator, /state\.value\.remoteRevision < 1/);
+  assert.match(policy, /input\.remoteRevision > 0/);
+  assert.match(policy, /input\.autoSyncEnabled === true/);
 });
 
 test('automatic and manual workspace pushes are single-flight and use the same media CAS pipeline', () => {
