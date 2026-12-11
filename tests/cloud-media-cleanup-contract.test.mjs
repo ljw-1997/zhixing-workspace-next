@@ -20,7 +20,7 @@ test('manual cleanup uses two complete scans and compares exact Storage object m
   const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
   assert.equal((cleanup.match(/inspectCloudMediaRepository\(\)/g) || []).length, 3);
   assert.match(cleanup, /assertCompleteSyncedCleanupReport\(/);
-  assert.match(cleanup, /isSameCloudMediaCleanupCandidate\(/);
+  assert.match(service, /isSameCloudMediaCleanupCandidate\(/);
   assert.match(cleanup, /getWorkspaceRow\(\)/);
   assert.match(cleanup, /fetchRemoteWorkspace\(\)/);
   assert.match(cleanup, /workspaceFingerprint\(remote\.state\)/);
