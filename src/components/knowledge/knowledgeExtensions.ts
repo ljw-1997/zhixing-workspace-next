@@ -106,33 +106,40 @@ const TextStyleWithKnowledgeAttrs = TextStyle.extend({
 export const KnowledgeTextAlign = Extension.create({
   name: 'knowledgeTextAlign',
   addGlobalAttributes() {
-    return [{
-      types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'],
-      attributes: {
-        textAlign: {
-          default: null,
-          parseHTML: (element: HTMLElement) => {
-            const value = String(element.style.textAlign || element.getAttribute('align') || '').toLowerCase();
-            return ['left', 'center', 'right', 'justify'].includes(value) ? value : null;
-          },
-          renderHTML: (attributes: Record<string, unknown>) => {
-            const value = String(attributes.textAlign || '').toLowerCase();
-            return ['left', 'center', 'right', 'justify'].includes(value) ? { style: `text-align: ${value}` } : {};
-          },
-        },
-        indentLevel: {
-          default: 0,
-          parseHTML: (element: HTMLElement) => {
-            const margin = Number.parseFloat(element.style.marginLeft || '0');
-            return Number.isFinite(margin) ? Math.max(0, Math.min(4, Math.round(margin / 24))) : 0;
-          },
-          renderHTML: (attributes: Record<string, unknown>) => {
-            const level = Math.max(0, Math.min(4, Number(attributes.indentLevel) || 0));
-            return level ? { style: `margin-left: ${level * 24}px` } : {};
+    return [
+      {
+        types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'listItem'],
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (element: HTMLElement) => {
+              const value = String(element.style.textAlign || element.getAttribute('align') || '').toLowerCase();
+              return ['left', 'center', 'right', 'justify'].includes(value) ? value : null;
+            },
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const value = String(attributes.textAlign || '').toLowerCase();
+              return ['left', 'center', 'right', 'justify'].includes(value) ? { style: `text-align: ${value}` } : {};
+            },
           },
         },
       },
-    }];
+      {
+        types: ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'],
+        attributes: {
+          indentLevel: {
+            default: 0,
+            parseHTML: (element: HTMLElement) => {
+              const margin = Number.parseFloat(element.style.marginLeft || '0');
+              return Number.isFinite(margin) ? Math.max(0, Math.min(4, Math.round(margin / 24))) : 0;
+            },
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const level = Math.max(0, Math.min(4, Number(attributes.indentLevel) || 0));
+              return level ? { style: `margin-left: ${level * 24}px` } : {};
+            },
+          },
+        },
+      },
+    ];
   },
 });
 

@@ -113,13 +113,90 @@ function setTextStyle(attribute: 'fontFamily' | 'fontSize' | 'color' | 'backgrou
     else current.chain().focus().setMark('textStyle', { [attribute]: value }).run();
   });
 }
+function selectionTextAlignment(current: NonNullable<typeof editor.value>): string | null {
+  type EditorNode = typeof current.state.doc;
+  const textBlockTypes = ['paragraph', 'heading', 'blockquote'];
+  const validAlignments = ['left', 'center', 'right', 'justify'];
+  const values = new Set<string>();
+  const collect = (node: EditorNode) => {
+    if (!textBlockTypes.includes(node.type.name)) return;
+    const value = String(node.attrs.textAlign || '').toLowerCase();
+    values.add(validAlignments.includes(value) ? value : '');
+  };
+  const { selection, doc } = current.state;
+  if (!selection.empty) {
+    doc.nodesBetween(selection.from, selection.to, collect);
+  } else {
+    for (let depth = selection.$from.depth; depth > 0; depth--) {
+      const node = selection.$from.node(depth);
+      if (textBlockTypes.includes(node.type.name)) {
+        collect(node);
+        break;
+      }
+    }
+  }
+  if (values.size !== 1) return null;
+  const [value] = values;
+  return value || null;
+}
+
+function updateActiveListAlignment(current: NonNullable<typeof editor.value>, value: string) {
+  type EditorNode = typeof current.state.doc;
+  const listTypes = ['bulletList', 'orderedList', 'listItem', 'paragraph'];
+  const { selection, doc } = current.state;
+  let transaction = current.state.tr;
+  let visited = false;
+  let updated = false;
+  const positions = new Set<number>();
+  const update = (node: EditorNode, position: number) => {
+    if (!listTypes.includes(node.type.name) || positions.has(position)) return;
+    positions.add(position);
+    visited = true;
+    if (node.attrs.textAlign === value) return;
+    transaction = transaction.setNodeMarkup(position, undefined, {
+      ...node.attrs,
+      textAlign: value,
+    });
+    updated = true;
+  };
+
+  if (!selection.empty) {
+    doc.nodesBetween(selection.from, selection.to, update);
+  }
+  if (!visited) {
+    for (let depth = selection.$from.depth; depth > 0; depth--) {
+      const node = selection.$from.node(depth);
+      update(node, selection.$from.before(depth));
+      if (node.type.name === 'bulletList' || node.type.name === 'orderedList') break;
+    }
+  }
+  if (updated) current.view.dispatch(transaction);
+}
+
 function setAlignment(value: string) {
   if (!['left', 'center', 'right', 'justify'].includes(value)) return;
   run(() => {
     const current = editor.value;
     if (!current) return;
+    if (current.isActive('bulletList') || current.isActive('orderedList')) {
+      updateActiveListAlignment(current, value);
+      return;
+    }
     const target = current.isActive('heading') ? 'heading' : 'paragraph';
     current.chain().focus().updateAttributes(target, { textAlign: value }).run();
+  });
+}
+function toggleList(kind: 'bulletList' | 'orderedList') {
+  run(() => {
+    const current = editor.value;
+    if (!current) return;
+    const wasActive = current.isActive(kind);
+    const alignment = selectionTextAlignment(current);
+    if (kind === 'bulletList') current.chain().focus().toggleBulletList().run();
+    else current.chain().focus().toggleOrderedList().run();
+    if (!wasActive && alignment) {
+      updateActiveListAlignment(current, alignment);
+    }
   });
 }
 function changeIndent(delta: number) {
@@ -320,8 +397,8 @@ onBeforeUnmount(() => {
         <button type="button" aria-label="两端对齐" title="两端对齐" @mousedown.prevent @click="setAlignment('justify')">☷</button>
         <button type="button" aria-label="减少缩进" title="减少缩进" @mousedown.prevent @click="changeIndent(-1)">⇤−</button>
         <button type="button" aria-label="增加缩进" title="增加缩进" @mousedown.prevent @click="changeIndent(1)">⇥+</button>
-        <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleBulletList().run())">• 列表</button>
-        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleOrderedList().run())">1. 列表</button>
+        <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="toggleList('bulletList')">• 列表</button>
+        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="toggleList('orderedList')">1. 列表</button>
         <button type="button" :class="{ active: toolbarPressed('link') }" aria-label="插入链接" title="插入链接" @mousedown.prevent @click="insertLink">链</button>
         <button type="button" aria-label="插入表格" title="插入 3×3 表格" @mousedown.prevent @click="insertTable">▦ 表格</button>
         <button type="button" aria-label="插入分隔线" title="插入分隔线" @mousedown.prevent @click="run(() => editor?.chain().focus().setHorizontalRule().run())">―</button>

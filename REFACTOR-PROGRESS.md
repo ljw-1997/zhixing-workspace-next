@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ b39da883b3e85aede1a00351fd22799344a56969`（PR #35 记账浏览器验收合并后）
-本轮开始主线：`main @ cb514ba3481b32ff18b8aa88dcd8fd23947d2f4a`
-本轮完成批次：PR #35 记账模板复用与统计视图 Chromium 验收
+最近已完成主线基线：`main @ 1fdd22cdf91c2f48fcb2f9d99c5b6981642064f3`（PR #36 进度归档合并后）
+本轮开始主线：`main @ 1fdd22cdf91c2f48fcb2f9d99c5b6981642064f3`
+本轮代码与 CI 验收批次：PR #37 知识库 Tiptap toolbar parity（Run #159 success；PR 仍 open / unmerged）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -47,7 +47,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 3. 之前工程师已完成的主要工程阶段
 
-这一节汇总 PR #1–#35 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
+这一节汇总 PR #1–#36 的已合并工作。PR 合并不等同于每项真实 Auth/多设备/生产运维验收已经通过；详细行为边界以各阶段文档和功能矩阵为准。
 
 | PR | 已完成工作 |
 |---|---|
@@ -86,6 +86,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | [#33](https://github.com/ljw-1997/zhixing-workspace-next/pull/33) | 为已迁入 Vue 的 Recovery mode 增加隔离 Chromium 端到端验收：损坏快照下载、下载前禁用空白重置、无效 JSON/ZIP fail-closed、有效 JSON/ZIP 恢复、附件刷新后下载；同时补全项目级总进度交接文档。 |
 | [#34](https://github.com/ljw-1997/zhixing-workspace-next/pull/34) | 文档专用 PR：将 PR #33 的 Recovery mode 验收、CI #137 和 Pages #138 最终结果写入总进度文件，并核实主线基线。 |
 | [#35](https://github.com/ljw-1997/zhixing-workspace-next/pull/35) | 为记账模块增加 Vue Chromium 端到端验收：事项模板复用/默认类别、模板编辑删除与交易历史快照、双记账人分布、收入支出结余、类别/人员统计、时间与类型筛选及刷新持久化。 |
+| [#36](https://github.com/ljw-1997/zhixing-workspace-next/pull/36) | 文档专用 PR：归档 PR #35 的记账浏览器验收、CI #141、Pages #142 和最新主线基线。 |
 
 ### 3.1 关键历史阶段说明
 
@@ -103,7 +104,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 | 日常记录 | 已迁移 | CRUD/撤销合同与 Chromium 创建、编辑、撤销、刷新留存 | 更完整的过滤、边界值和跨标签冲突浏览器验收 |
 | 记账 | 已迁移完整 CRUD；人员、类别、事项模板及统计视图在代码/领域层存在 | Node/合同测试 + PR #35 Vue Chromium：模板默认类别复用、改名/删除后的交易快照、收入/支出/结余、类别/人员分布、月/近三个月/全部时间、类型/人员筛选和刷新持久化均通过 | 本地浏览器验收已通过；真实多设备/Auth 与账目数据迁移演练仍待专用环境 |
 | 资源收藏 | 已迁移 | 新增/编辑/URL 规范化去重/分类标签/筛选/删除撤销浏览器验收 | 更多键盘、分页/空状态和跨标签边界 |
-| 知识库 | 已迁移；Tiptap 保留旧格式词汇，支持本地/云端媒体引用 | 卡片新增/编辑/搜索/持久化/撤销；本地图片/附件与下载 smoke | 完整 toolbar 矩阵逐按钮 E2E（标题、颜色、高亮、对齐、缩进、列表、链接、表格、代码块、撤销重做）；云端真实账号测试 |
+| 知识库 | 已迁移；Tiptap 保留旧格式词汇，支持本地/云端媒体引用 | 卡片新增/编辑/搜索/持久化/撤销；本地图片/附件与下载 smoke；PR #37 Run #159 完整工具栏矩阵通过 | 本地工具栏矩阵已通过；真实 Auth/RLS、云端私有附件和跨设备验收仍待专用测试账号 |
 | 全局搜索 | 已迁移 | workspace-search Node 测试 | Vue 页面级跨模块搜索浏览器验收 |
 | 个人偏好 | 已迁移 | profile-name Node 测试 | 设置页保存/刷新浏览器验收 |
 | Auth/密码恢复 | 已迁移 | Auth/capacity 合同测试 | 真实邮件、回调、登录/退出、密码找回会话和两个用户的真实隔离 |
@@ -192,14 +193,28 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 9. 下一阶段候选顺序（下一轮单批选择）
 
-1. 知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
+1. **已完成（PR #37，Run #159 success，尚未合并）**：知识库完整 Tiptap toolbar matrix 逐项浏览器验收。
 2. 全局搜索、个人偏好和其它页面交互覆盖。
 3. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
 4. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
 5. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
 6. 旧版 runtime retirement：只有全部业务和真实环境放行条件满足后才开始，保留数据适配器直至过渡结束。
 
-## 10. 每次继续的执行门槛
+## 10. 当前批次：知识库完整 Tiptap 工具栏验收
+
+**代码与自动化验收状态：已通过；PR #37 尚未合并。**
+
+- PR：[ #37 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/37)，分支 `refactor/phase20-knowledge-toolbar-matrix`。
+- PR head：`dd3c9f07196203b773d6124f7fc3f4ff229bd397`；base main：`1fdd22cdf91c2f48fcb2f9d99c5b6981642064f3`。
+- GitHub Actions [Run #159](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48759986058)：build job success；TypeScript、单元/回归、旧版 Node、生产构建、旧版 Chromium、隔离 Vue E2E build/preview、Vue workspace smoke、知识库 toolbar parity matrix 全部通过。PR 运行中的 deploy job 按流程 skipped，未部署生产 Pages。
+- 浏览器矩阵覆盖 56 项旧版工具栏操作，并验证撤销/重做、格式组合、有效/无效链接与表格、标题/列表转换、保存前格式、刷新后详情重开、IndexedDB 图片/附件恢复和附件原始字节下载。
+- E2E 使用隔离的本地 IndexedDB 工作区构建，构建/预览时 Supabase URL 与 Publishable Key 为空；测试断言没有外部 Supabase 请求。因此该结果证明本地编辑与媒体持久化，不证明真实 Auth/RLS、私有 Storage、云端媒体复用或双设备同步。
+- 本批修复/验证的实现点包括：列表容器、列表项和段落对齐属性在 ProseMirror 选区内一致更新；浏览器 HEX/RGB 样式序列化兼容；保存/重载富文本格式与本地媒体恢复。
+- `public/legacy/`、旧版 IndexedDB 兼容桥、Supabase 生产数据/Auth/RLS/Bucket/Edge Function 均未修改；PR 未合并，主线未改变。
+
+本批代码和 CI 验收已完成；合并/发布仍按用户确认与项目放行门槛执行。下一批不自动开始。
+
+## 11. 每次继续的执行门槛
 
 1. 先读本文件、功能矩阵、审查路线图和最新 main。
 2. 每轮只完成一个有限批次；功能、测试、文档和本文件同批更新。
