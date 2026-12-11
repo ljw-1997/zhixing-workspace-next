@@ -26,6 +26,7 @@ export interface WorkspaceSyncCoordinatorState {
   remoteChanged: boolean;
   localDirty: boolean;
   externalChange: boolean;
+  passwordRecovery: boolean;
   retryAttempt: number;
   retryInMs: number;
   lastCheckedAt: string;
@@ -46,6 +47,7 @@ const state = ref<WorkspaceSyncCoordinatorState>({
   remoteChanged: false,
   localDirty: false,
   externalChange: false,
+  passwordRecovery: false,
   retryAttempt: 0,
   retryInMs: 0,
   lastCheckedAt: '',
@@ -364,7 +366,9 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
       activeUserId = '';
       latestRevision = null;
       if (client) {
-        const auth = client.auth.onAuthStateChange(() => {
+        const auth = client.auth.onAuthStateChange((event) => {
+          if (event === 'PASSWORD_RECOVERY') state.value.passwordRecovery = true;
+          else if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') state.value.passwordRecovery = false;
           window.setTimeout(() => { void refreshCoordinator(); }, 0);
         });
         unsubscribeAuth = () => auth.data.subscription.unsubscribe();
@@ -515,6 +519,7 @@ export function stopWorkspaceSyncCoordinator() {
     remoteChanged: false,
     localDirty: false,
     externalChange: false,
+    passwordRecovery: false,
     retryAttempt: 0,
     retryInMs: 0,
     lastCheckedAt: '',
@@ -634,4 +639,9 @@ export function hasActiveWorkspaceDraft(): boolean {
   if (document.querySelector('[data-workspace-draft="true"]')) return true;
   const active = document.activeElement;
   return Boolean(active && active.closest && active.closest('form[data-workspace-draft="true"]'));
+}
+
+
+export function clearPasswordRecoveryState() {
+  state.value.passwordRecovery = false;
 }
