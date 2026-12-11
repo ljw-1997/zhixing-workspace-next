@@ -171,10 +171,101 @@ def main() -> None:
             expect(expense_row).to_contain_text("68.50")
             expect(page.locator(".ledger-page")).to_contain_text("1 笔支出")
 
+            # Resources: verify create/edit, URL validation and duplicate rejection,
+            # combined category/tag/search filters, and delete/undo in the isolated workspace.
+            navigation.get_by_role("link", name="资源收藏").click()
+            expect(page.locator(".resources-page .page-intro h2")).to_have_text("资源收藏")
+
+            resource_title = "E2E 资源 - 文档指南"
+            edited_resource_title = "E2E 资源 - 已编辑指南"
+            page.locator(".resources-page .page-intro button").click()
+            resource_dialog = page.get_by_role("dialog", name="添加资源")
+            expect(resource_dialog).to_be_visible()
+            resource_dialog.locator("#resource-title").fill(resource_title)
+            resource_dialog.locator("#resource-url").fill("https://example.com/e2e-resource")
+            resource_dialog.locator("#resource-category").fill("资料与教程")
+            resource_dialog.locator("#resource-tag").fill("开发")
+            resource_dialog.locator("#resource-description").fill("用于验证资源收藏创建、编辑和检索。")
+            resource_dialog.get_by_role("button", name="保存资源").click()
+            resource_a = page.locator(".resource-tile").filter(has_text=resource_title)
+            expect(resource_a).to_be_visible(timeout=10000)
+
+            second_resource_title = "E2E 资源 - Vite 指南"
+            page.locator(".resources-page .page-intro button").click()
+            second_dialog = page.get_by_role("dialog", name="添加资源")
+            second_dialog.locator("#resource-title").fill(second_resource_title)
+            second_dialog.locator("#resource-url").fill("https://vite.dev/guide")
+            second_dialog.locator("#resource-category").fill("工作工具")
+            second_dialog.locator("#resource-tag").fill("前端")
+            second_dialog.locator("#resource-description").fill("用于验证多资源分类与标签筛选。")
+            second_dialog.get_by_role("button", name="保存资源").click()
+            resource_b = page.locator(".resource-tile").filter(has_text=second_resource_title)
+            expect(resource_b).to_be_visible(timeout=10000)
+
+            # Editing the current URL must not be treated as a duplicate of itself.
+            resource_a.get_by_role("button", name=f"编辑资源：{resource_title}").click()
+            edit_resource_dialog = page.get_by_role("dialog", name="编辑资源")
+            expect(edit_resource_dialog).to_be_visible()
+            edit_resource_dialog.locator("#resource-title").fill(edited_resource_title)
+            edit_resource_dialog.locator("#resource-description").fill("编辑已保存，原链接保持不变。")
+            edit_resource_dialog.get_by_role("button", name="保存修改").click()
+            expect(page.get_by_role("dialog", name="资源详情")).to_be_visible(timeout=10000)
+            page.locator(".resources-dialog-close").click()
+            resource_a = page.locator(".resource-tile").filter(has_text=edited_resource_title)
+            expect(resource_a).to_be_visible(timeout=10000)
+            expect(page.locator(".resource-tile").filter(has_text=resource_title)).to_have_count(0)
+
+            # Canonically equivalent URL (uppercase host/default port) is rejected.
+            page.locator(".resources-page .page-intro button").click()
+            duplicate_dialog = page.get_by_role("dialog", name="添加资源")
+            duplicate_dialog.locator("#resource-title").fill("E2E 资源 - 重复链接")
+            duplicate_dialog.locator("#resource-url").fill("HTTPS://EXAMPLE.COM:443/e2e-resource")
+            duplicate_dialog.get_by_role("button", name="保存资源").click()
+            expect(duplicate_dialog.get_by_role("alert")).to_contain_text("这个链接已经收藏")
+            duplicate_dialog.get_by_role("button", name="取消").click()
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible()
+
+            # Non-HTTP(S) URLs are rejected by the domain validation boundary.
+            page.locator(".resources-page .page-intro button").click()
+            invalid_dialog = page.get_by_role("dialog", name="添加资源")
+            invalid_dialog.locator("#resource-title").fill("E2E 资源 - 非 HTTP 链接")
+            invalid_dialog.locator("#resource-url").fill("ftp://example.com/not-supported")
+            invalid_dialog.get_by_role("button", name="保存资源").click()
+            expect(invalid_dialog.get_by_role("alert")).to_contain_text("只允许使用 HTTP 或 HTTPS")
+            invalid_dialog.get_by_role("button", name="取消").click()
+
+            # Category and tag facets, followed by full-text search.
+            category_filter = page.get_by_role("group", name="按分类筛选")
+            category_filter.get_by_role("button", name="资料与教程", exact=True).click()
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible()
+            expect(page.locator(".resource-tile").filter(has_text=second_resource_title)).to_have_count(0)
+            page.get_by_role("group", name="按标签筛选").get_by_role("button", name="开发", exact=True).click()
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible()
+            expect(page.locator(".resource-tile").filter(has_text=second_resource_title)).to_have_count(0)
+            page.locator(".resources-result-row .text-link").click()
+            resource_search = page.locator('input[aria-label="搜索资源"]')
+            resource_search.fill("已编辑指南")
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible()
+            expect(page.locator(".resource-tile").filter(has_text=second_resource_title)).to_have_count(0)
+            resource_search.fill("")
+
+            # Delete from the detail view and restore using the 10-second undo action.
+            resource_a = page.locator(".resource-tile").filter(has_text=edited_resource_title)
+            resource_a.locator(".resource-tile-main").click()
+            resource_detail = page.get_by_role("dialog", name="资源详情")
+            expect(resource_detail).to_be_visible()
+            page.once("dialog", lambda dialog: dialog.accept())
+            resource_detail.get_by_role("button", name="删除资源").click()
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_have_count(0)
+            resource_notice = page.locator('.resources-page .notice-panel[role="status"]')
+            expect(resource_notice).to_be_visible()
+            resource_notice.get_by_role("button", name="撤销删除").click()
+            expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible(timeout=10000)
+
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records create/edit/delete-undo, immediate-finalize confirmation/cancellation, and IndexedDB persistence.")
+            print("PASS: Vue daily records, ledger expense entry, and resource create/edit/validation/filter/delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()
