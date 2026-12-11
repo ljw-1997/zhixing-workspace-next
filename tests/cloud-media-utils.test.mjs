@@ -336,3 +336,23 @@ test('orphan grace ledger refuses an unconfirmed remote baseline and malformed p
     remoteFingerprint: 'same',
   }, cleanupNow), /invalid JSON/);
 });
+
+test('a tampered observation timestamp cannot predate the Storage object creation or update', () => {
+  const context = {
+    ownerId: OWNER,
+    remoteRevision: 8,
+    localFingerprint: 'same-fingerprint',
+    remoteFingerprint: 'same-fingerprint',
+  };
+  const initial = reconcileCloudMediaCleanupGraceLedger([oldCleanupEntry()], null, context, cleanupNow);
+  const tampered = JSON.parse(initial.ledger);
+  tampered.entries[OWNER + '/old-attachment.pdf'].firstSeenAt = Date.parse('2026-12-08T00:00:00.000Z');
+  const healed = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry()],
+    JSON.stringify(tampered),
+    context,
+    cleanupNow + 10_000,
+  );
+  assert.equal(healed.entries[0].unreferencedSince, new Date(cleanupNow + 10_000).toISOString());
+  assert.equal(isEligibleCloudMediaCleanupCandidate(healed.entries[0], cleanupNow + CLOUD_MEDIA_CLEANUP_GRACE_MS), false);
+});
