@@ -6,7 +6,7 @@
 仓库：`ljw-1997/zhixing-workspace-next`
 最近已完成主线基线：`main @ 73b396a0193bc13451597e107dc4fe742cff94d6`（PR #42 日常记录日历验收合并后）
 本轮开始主线：`main @ af87f18854b12bbae94c24fd7469c4fa0c5bfce7`
-本轮完成批次：PR #42 日常记录月历/日期/领域筛选 Chromium 验收（Run #180 success；合并后 Pages Run #181 待最终核验）
+本轮完成批次：PR #42 日常记录月历/日期/领域筛选 Chromium 验收（Run #180 success；合并后 Pages Run #181 build/deploy success）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -239,12 +239,12 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 14. 最近完成批次：日常记录月历、日期跳转与领域筛选验收
 
-**状态：代码已合并；合并后 Pages 发布状态待 Run #181 最终核验**
+**状态：已合并并部署**
 
 - PR：[ #42 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/42)，已于 2026-12-11 合并；分支 `refactor/phase23-records-calendar-acceptance`。
 - PR head：`39b58d47f71726481ebeee9bd00c5bafef03f333`；合并提交 / 当前业务主线：`73b396a0193bc13451597e107dc4fe742cff94d6`。
 - PR GitHub Actions Run #180：success。TypeScript、单元/回归测试、旧版 Node/Chromium 回归、生产构建、Vue workspace smoke、日常记录日历 smoke、全局搜索 smoke、个人偏好 smoke、知识库 toolbar matrix 全部通过。
-- 合并后 Pages Run #181：正在执行；只有 build 与 deploy 都成功后才把本批标记为“已部署”。
+- 合并后 GitHub Pages [Run #181](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48805456933)：build success、deploy success。
 - 新增 `tests/e2e/vue-records-calendar-smoke.py` 并接入 `.github/workflows/pages.yml`；同步更新 `docs/MIGRATION-FUNCTION-PARITY.md`。
 - 浏览器测试在隔离的 UTC Chromium profile 中创建跨月/跨日、多领域记录，验证月历标记、日期选择器跳转、上/下月导航、领域过滤联动、累计记录数/时长、本月统计，以及刷新后 IndexedDB 数据持久化。
 - 测试 fixture 使用相对于浏览器当前日期动态生成的日期，并避免把“其他日期”固定为昨天，防止月初跨月导致本月汇总不稳定。
