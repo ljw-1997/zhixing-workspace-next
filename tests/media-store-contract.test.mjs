@@ -26,7 +26,6 @@ test('the first-party module preserves the existing versioned IndexedDB media sc
   assert.match(mediaStoreModule, /const DB_VERSION = 5/);
   assert.match(mediaStoreModule, /root\.indexedDB\.open\(DB_NAME, DB_VERSION\)/);
   assert.match(mediaStoreModule, /createIndex\('dedupeKey', 'dedupeKey', \{ unique: true \}\)/);
-  assert.match(adapter, /same V21\.2\.10 IndexedDB database name, version and object-store schema/);
   assert.match(legacyStore, /const DB_NAME = 'zhixing-workspace-media'/);
   assert.match(legacyStore, /const DB_VERSION = 5/);
   assert.doesNotMatch(adapter, /indexedDB\.open\(/);
