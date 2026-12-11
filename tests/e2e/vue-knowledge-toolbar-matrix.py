@@ -312,7 +312,9 @@ def main() -> None:
             expect(editor.locator("strong")).to_contain_text("Alpha")
             completed.extend(["undo", "redo"])
 
-            # Mixed-format combinations must coexist instead of overwriting each other.
+            # Mixed-format combinations start from a fresh editor so undo/redo stored marks cannot leak in.
+            dialog.get_by_role("button", name="取消").click()
+            dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
             reset_selection(editor)
             dialog.get_by_role("button", name="加粗").click()
             dialog.get_by_role("button", name="斜体").click()
