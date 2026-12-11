@@ -6,6 +6,7 @@ import ResourcesView from '../views/ResourcesView.vue';
 import KnowledgeView from '../views/KnowledgeView.vue';
 import LedgerView from '../views/LedgerView.vue';
 import SettingsView from '../views/SettingsView.vue';
+import SearchView from '../views/SearchView.vue';
 
 export const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -16,6 +17,7 @@ export const router = createRouter({
     { path: '/knowledge', name: 'knowledge', component: KnowledgeView, meta: { title: '知识库' } },
     { path: '/ledger', name: 'ledger', component: LedgerView, meta: { title: '记账' } },
     { path: '/settings', name: 'settings', component: SettingsView, meta: { title: '设置与数据' } },
+    { path: '/search', name: 'search', component: SearchView, meta: { title: '搜索结果' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),
