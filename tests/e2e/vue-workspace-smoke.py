@@ -5,6 +5,7 @@ import json
 import os
 import struct
 import time
+import zipfile
 import zlib
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -479,11 +480,124 @@ def main() -> None:
                 timeout=10000,
             )
             expect(imported_media_editor.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
+            imported_knowledge_detail.locator(".knowledge-detail-actions .button-secondary").click()
+
+            # Full ZIP includes the referenced local media binaries. Verify manifest,
+            # exact bytes and CRC, then tamper with a payload and prove import fails closed.
+            navigation.get_by_role("link", name="设置与数据").click()
+            settings_page = page.locator(".settings-page")
+            zip_panel = settings_page.locator(".panel").filter(has_text="完整 ZIP 备份与恢复")
+            with page.expect_download(timeout=15000) as zip_download_info:
+                zip_panel.get_by_role("button", name="导出完整 ZIP 备份").click()
+            zip_download = zip_download_info.value
+            assert zip_download.suggested_filename.endswith(".zip")
+            with zipfile.ZipFile(zip_download.path(), "r") as zip_archive:
+                assert zip_archive.testzip() is None
+                assert "manifest.json" in zip_archive.namelist()
+                zip_manifest = json.loads(zip_archive.read("manifest.json").decode("utf-8"))
+                assert zip_manifest["app"] == "zhixing-workspace"
+                assert zip_manifest["format"] == "zhixing-workspace-full-backup"
+                assert zip_manifest["formatVersion"] == 1
+                assert zip_manifest["workspaceVersion"] == 5
+                assert zip_manifest["state"]["profileName"] == "E2E JSON 恢复称呼"
+                assert len(zip_manifest["media"]) == 2
+                media_by_name = {entry["name"]: entry for entry in zip_manifest["media"]}
+                image_entry = media_by_name["e2e-knowledge-image.png"]
+                attachment_entry = media_by_name["e2e-knowledge-attachment.txt"]
+                assert zip_archive.read(image_entry["archivePath"]) == tiny_png()
+                assert zip_archive.read(attachment_entry["archivePath"]) == attachment_bytes
+
+            with open(zip_download.path(), "rb") as zip_file:
+                valid_zip_bytes = zip_file.read()
+            damaged_zip_bytes = bytearray(valid_zip_bytes)
+            attachment_offset = damaged_zip_bytes.find(attachment_bytes)
+            assert attachment_offset >= 0, "The exported ZIP must contain the exact attachment payload."
+            damaged_zip_bytes[attachment_offset] ^= 0x01
+
+            # Use a separate, fresh browser profile so a successful restore must
+            # recreate both binaries in a new IndexedDB media repository, not reuse
+            # the source tab's existing media records.
+            restore_context = browser.new_context(viewport={"width": 1440, "height": 1000})
+            try:
+                restore_page = restore_context.new_page()
+                restore_page.on("pageerror", lambda error: page_errors.append(str(error)))
+                restore_page.goto(BASE_URL, wait_until="domcontentloaded")
+                expect(restore_page.locator(".app-frame")).to_be_visible(timeout=15000)
+                restore_navigation = restore_page.get_by_role("navigation", name="主导航")
+                restore_navigation.get_by_role("link", name="设置与数据").click()
+                restore_settings = restore_page.locator(".settings-page")
+                restore_workspace_panel = restore_settings.locator(".panel").filter(has_text="本地工作区")
+                restore_profile_input = restore_workspace_panel.locator('input[autocomplete="nickname"]')
+                initial_restore_profile = restore_profile_input.input_value()
+                restore_zip_panel = restore_settings.locator(".panel").filter(has_text="完整 ZIP 备份与恢复")
+                restore_zip_input = restore_zip_panel.locator('input[type="file"][accept="application/zip,.zip"]')
+
+                restore_page.once("dialog", lambda dialog: dialog.accept())
+                restore_zip_input.set_input_files({
+                    "name": "e2e-damaged-full-backup.zip",
+                    "mimeType": "application/zip",
+                    "buffer": bytes(damaged_zip_bytes),
+                })
+                expect(restore_settings.locator('.error-panel[role="alert"]')).to_contain_text(
+                    "ZIP 文件校验失败", timeout=15000
+                )
+                expect(restore_profile_input).to_have_value(initial_restore_profile)
+
+                # The untouched archive must restore the workspace and both binary
+                # assets into this clean browser profile.
+                restore_page.once("dialog", lambda dialog: dialog.accept())
+                restore_zip_input.set_input_files({
+                    "name": "e2e-valid-full-backup.zip",
+                    "mimeType": "application/zip",
+                    "buffer": valid_zip_bytes,
+                })
+                expect(restore_settings.locator('.notice-panel[role="status"]')).to_contain_text(
+                    "完整 ZIP 恢复成功", timeout=20000
+                )
+                expect(restore_settings.locator('.notice-panel[role="status"]')).to_contain_text(
+                    "2 个附件", timeout=20000
+                )
+                expect(restore_profile_input).to_have_value("E2E JSON 恢复称呼")
+
+                restore_navigation.get_by_role("link", name="知识库").click()
+                restored_zip_card = restore_page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+                expect(restored_zip_card).to_be_visible(timeout=15000)
+                restored_zip_card.locator(".knowledge-card-open").click()
+                restored_zip_detail = restore_page.get_by_role("dialog", name="知识卡片详情")
+                restored_zip_editor = restored_zip_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+                expect(restored_zip_editor.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+                restore_page.wait_for_function(
+                    "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                    timeout=10000,
+                )
+                restored_zip_attachment = restored_zip_editor.locator(".knowledge-attachment-node")
+                expect(restored_zip_attachment).to_be_visible(timeout=10000)
+
+                restore_page.reload(wait_until="networkidle")
+                restored_zip_card = restore_page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+                expect(restored_zip_card).to_be_visible(timeout=10000)
+                restored_zip_card.locator(".knowledge-card-open").click()
+                restored_zip_detail = restore_page.get_by_role("dialog", name="知识卡片详情")
+                restored_zip_editor = restored_zip_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+                expect(restored_zip_editor.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+                restore_page.wait_for_function(
+                    "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                    timeout=10000,
+                )
+                restored_zip_attachment = restored_zip_editor.locator(".knowledge-attachment-node")
+                with restore_page.expect_download(timeout=10000) as restored_download_info:
+                    restored_zip_attachment.click()
+                restored_download = restored_download_info.value
+                assert restored_download.suggested_filename == "e2e-knowledge-attachment.txt"
+                with open(restored_download.path(), "rb") as downloaded_file:
+                    assert downloaded_file.read() == attachment_bytes
+            finally:
+                restore_context.close()
 
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger, resources, knowledge rich-text/local IndexedDB media, JSON V5 export/import, malformed-backup rejection, reload, and delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger, resources, knowledge local media, JSON V5 round-trip, full ZIP export/CRC rejection/fresh-profile restore, exact attachment download, reload, and delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()

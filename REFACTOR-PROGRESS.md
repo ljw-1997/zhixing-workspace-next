@@ -19,9 +19,10 @@ PR #30 首次 CI #129 的失败是测试定位器同时命中 JSON 与 ZIP 两�
 
 ## 当前批次：完整 ZIP 备份/恢复浏览器验收
 
-状态：进行中，尚未创建 PR。
+状态：PR #31 已创建，已发现并修复首个提交缺少浏览器脚本的变更清单遗漏；当前以补入脚本后的最新 PR head 为验收对象。
 分支：`refactor/phase17-full-zip-browser-acceptance`
 分支起点：`ae6dbd3fb3c42ab2fd095480eb1fcb1ff133813b`
+PR：[ #31 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/31)。初次仅提交文档时未包含测试脚本，已在同一 PR 追加脚本修正；初始 CI #132 不作为本批验收结果，必须以最新 head 对应的完整 CI 为准。
 
 本批范围：
 - 在现有 Vue Chromium smoke 中导出完整 ZIP，检查 ZIP CRC、`manifest.json`、Workspace V5 和附件清单。
