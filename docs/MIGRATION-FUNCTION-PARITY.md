@@ -11,7 +11,7 @@
 
 | 业务域 | 旧版功能/操作 | Vue 新实现入口 | 现有自动化依据 | 真实验收 |
 |---|---|---|---|---|
-| 总览 | 近期记录、领域和工作区摘要 | `src/views/DashboardView.vue`、Workspace store | 当前测试覆盖 store/domain 基础 | 待完成 |
+| 总览 | 欢迎称呼、本周记录/投入/领域统计、工作区计数、最近 5 条记录、最近 3 张知识卡片、前 3 条收藏资源、快速新增记录/知识卡片 | `src/views/DashboardView.vue`、`KnowledgeView.vue`、Workspace store | PR #44 Vue Chromium：空状态、欢迎区快捷新增、周统计/领域数、工作区计数、记录/知识/资源最近内容顺序与详情跳转、刷新持久化 | 本地首页页面级验收纳入本批；云端同步与跨设备首页数据刷新仍待真实 Auth 环境 |
 | 日常记录 | 新建、查看、编辑、删除、撤销、月历/日期跳转、领域筛选、统计 | `RecordsView.vue`、`records-domain`、Workspace store | `records-domain.test.mjs` + Vue Chromium：创建跨月/跨日多领域记录，核对月历标记、日期选择、月份切换、领域筛选、记录数/时长统计及刷新后 IndexedDB 持久化 | PR #42 Run #180 本地页面级日历/日期/领域筛选 Chromium 验收已通过；真实云同步、跨标签/多设备冲突与云端持久化仍待专用环境 |
 | 记账 | 记账人、收支类别、事项模板、交易增改删、时间/人员/类型筛选、历史快照 | `LedgerView.vue`、ledger domain/store | `ledger-domain.test.mjs`、`ledger-store-contract.test.mjs` + PR #35 Vue Chromium：模板默认类别复用、模板改名/删除与交易历史快照、收入/支出/结余、类别/人员统计、月份/季度/全部时间和类型/人员筛选、刷新持久化 | 本地浏览器验收已通过；真实云端/跨设备账目验收待专用环境 |
 | 资源收藏 | 新建、编辑、删除、网址校验、分类标签、重复检查 | `ResourcesView.vue`、resources domain/store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` | 待完成 |
