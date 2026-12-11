@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Browser smoke test for the Vue workspace using an isolated local profile."""
+import binascii
 import os
+import struct
 import time
+import zlib
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -10,6 +13,16 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE_URL = os.environ.get("ZHIXING_E2E_BASE_URL", "http://127.0.0.1:4173/")
 
+def tiny_png() -> bytes:
+    """Build a valid 1x1 RGBA PNG without external image dependencies."""
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        checksum = binascii.crc32(kind + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", checksum)
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    pixels = zlib.compress(bytes([0, 255, 32, 16, 255]))
+    signature = bytes([137, 80, 78, 71, 13, 10, 26, 10])
+    return signature + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 def wait_for_preview() -> None:
     deadline = time.monotonic() + 30
@@ -281,6 +294,36 @@ def main() -> None:
             knowledge_editor.press("Control+A")
             knowledge_dialog.get_by_role("button", name="加粗").click()
             expect(knowledge_editor.locator("strong")).to_contain_text(knowledge_body)
+
+            # Invalid SVG content must be rejected before it can become an embedded image.
+            knowledge_editor.press("Control+End")
+            image_input = knowledge_dialog.locator('input[type="file"]').nth(0)
+            image_input.set_input_files({
+                "name": "e2e-invalid-image.svg",
+                "mimeType": "image/svg+xml",
+                "buffer": b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>",
+            })
+            expect(knowledge_dialog.get_by_role("alert")).to_contain_text("SVG 等可执行内容不能作为图片内嵌", timeout=10000)
+            expect(knowledge_dialog.locator(".knowledge-image-node")).to_have_count(0)
+
+            # Valid images and ordinary text attachments use the unauthenticated local IndexedDB path.
+            image_input.set_input_files({
+                "name": "e2e-knowledge-image.png",
+                "mimeType": "image/png",
+                "buffer": tiny_png(),
+            })
+            knowledge_image = knowledge_dialog.locator(".knowledge-image-node img")
+            expect(knowledge_image).to_be_visible(timeout=10000)
+
+            attachment_input = knowledge_dialog.locator('input[type="file"]').nth(1)
+            attachment_bytes = b"Knowledge media browser smoke attachment" + bytes([10]) + b"Local IndexedDB persistence." + bytes([10])
+            attachment_input.set_input_files({
+                "name": "e2e-knowledge-attachment.txt",
+                "mimeType": "text/plain",
+                "buffer": attachment_bytes,
+            })
+            knowledge_attachment = knowledge_dialog.locator(".knowledge-attachment-node")
+            expect(knowledge_attachment).to_be_visible(timeout=10000)
             knowledge_dialog.get_by_role("button", name="保存知识卡片").click()
 
             knowledge_card = page.locator(".knowledge-card").filter(has_text=knowledge_title)
@@ -323,18 +366,43 @@ def main() -> None:
             knowledge_detail = page.get_by_role("dialog", name="知识卡片详情")
             detail_editor = knowledge_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
             expect(detail_editor.locator("strong")).to_contain_text(knowledge_body)
+            persisted_image = detail_editor.locator(".knowledge-image-node img")
+            expect(persisted_image).to_be_visible(timeout=10000)
+            page.wait_for_function(
+                "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                timeout=10000,
+            )
+            persisted_attachment = detail_editor.locator(".knowledge-attachment-node")
+            expect(persisted_attachment).to_be_visible(timeout=10000)
+            with page.expect_download(timeout=10000) as download_info:
+                persisted_attachment.click()
+            attachment_download = download_info.value
+            assert attachment_download.suggested_filename == "e2e-knowledge-attachment.txt"
+            with open(attachment_download.path(), "rb") as downloaded_file:
+                assert downloaded_file.read() == attachment_bytes
+
             page.once("dialog", lambda dialog: dialog.accept())
             knowledge_detail.get_by_role("button", name="删除卡片").click()
             expect(page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)).to_have_count(0)
             knowledge_undo = page.locator(".knowledge-undo-panel")
             expect(knowledge_undo).to_be_visible()
             knowledge_undo.get_by_role("button", name="撤销删除").click()
-            expect(page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)).to_be_visible(timeout=10000)
+            restored_knowledge_card = page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+            expect(restored_knowledge_card).to_be_visible(timeout=10000)
+            restored_knowledge_card.locator(".knowledge-card-open").click()
+            restored_knowledge_detail = page.get_by_role("dialog", name="知识卡片详情")
+            restored_media_editor = restored_knowledge_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+            expect(restored_media_editor.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+            page.wait_for_function(
+                "() => { const image = document.querySelector('.knowledge-detail-body .knowledge-image-node img'); return Boolean(image && image.complete && image.naturalWidth > 0); }",
+                timeout=10000,
+            )
+            expect(restored_media_editor.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
 
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger, resources, and knowledge rich-text create/edit/search/persistence/delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger, resources, knowledge rich-text, local IndexedDB image/attachment upload, reload/download, and delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()
