@@ -76,6 +76,15 @@ export function removeVerifiedLegacyCleanupQueuePaths(
 
 export const MAX_CLOUD_MEDIA_CLEANUP_GRACE_LEDGER_ENTRIES: 10000;
 
+export interface CloudMediaObservedInventoryEntry extends Omit<
+  CloudMediaInventoryEntry,
+  'pendingCleanup' | 'pendingReconciliation' | 'unreferencedSince'
+> {
+  pendingCleanup: boolean;
+  pendingReconciliation: boolean;
+  unreferencedSince: string | null;
+}
+
 export function reconcileCloudMediaCleanupGraceLedger(
   entries: CloudMediaInventoryEntry[],
   previousLedger: string | null,
@@ -87,7 +96,7 @@ export function reconcileCloudMediaCleanupGraceLedger(
   },
   now?: number,
 ): {
-  entries: Array<CloudMediaInventoryEntry & { unreferencedSince: string | null }>;
+  entries: CloudMediaObservedInventoryEntry[];
   ledger: string;
   changed: boolean;
 };
