@@ -117,7 +117,12 @@ export function isEligibleCloudMediaCleanupCandidate(
 ) {
   if (!entry || typeof entry !== 'object') return false;
   if (entry.reviewAsUnused !== true || entry.referenced !== false || Number(entry.referenceCount) !== 0) return false;
-  if (entry.pendingCleanup !== false || entry.pendingReconciliation !== false) return false;
+  // A legacy pending-GC path is an old deletion intent, not a live media
+  // reference. It may enter this manual pipeline only after the same full scan,
+  // 24-hour Storage metadata grace and double-confirmation checks. New media
+  // reconciliation entries still block cleanup until their upload outcome is
+  // resolved explicitly.
+  if (typeof entry.pendingCleanup !== 'boolean' || entry.pendingReconciliation !== false) return false;
   if (!Number.isSafeInteger(Number(entry.size)) || Number(entry.size) < 0) return false;
 
   const createdAt = Date.parse(String(entry.createdAt || ''));
@@ -154,4 +159,72 @@ export function isSameCloudMediaCleanupCandidate(left, right) {
     && Number(left.size) === Number(right.size)
     && left.createdAt === right.createdAt
     && left.updatedAt === right.updatedAt);
+}
+
+
+export const LEGACY_PENDING_STORAGE_GC_PREFIX = 'embedded-learning-pending-storage-gc-v1:';
+
+/**
+ * Remove only legacy GC intent paths whose objects were proven absent by a
+ * complete post-delete Storage scan. The old queue is owner-scoped localStorage;
+ * malformed data is left untouched and reported to the caller.
+ */
+export function removeVerifiedLegacyCleanupQueuePaths(storage, ownerId, verifiedAbsentPaths) {
+  const owner = String(ownerId || '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(owner)) {
+    throw new Error('Legacy cleanup queue owner UUID is invalid.');
+  }
+  if (!storage || typeof storage.getItem !== 'function'
+    || typeof storage.setItem !== 'function' || typeof storage.removeItem !== 'function') {
+    throw new Error('Legacy cleanup queue storage is unavailable.');
+  }
+  if (!Array.isArray(verifiedAbsentPaths)) {
+    throw new Error('Verified absent Storage paths must be an array.');
+  }
+
+  const resolved = new Set();
+  for (const path of verifiedAbsentPaths) {
+    const normalized = normalizeOwnedStoragePath(owner, path);
+    if (!normalized || normalized !== path) {
+      throw new Error('A verified cleanup path is outside the current owner folder.');
+    }
+    resolved.add(normalized);
+  }
+  if (!resolved.size) return { removed: 0, remaining: 0 };
+
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + owner;
+  const raw = storage.getItem(key);
+  if (raw === null) return { removed: 0, remaining: 0 };
+
+  let entries;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    throw new Error('Legacy cleanup queue is not valid JSON; it was left unchanged.');
+  }
+  if (!Array.isArray(entries)) {
+    throw new Error('Legacy cleanup queue must be an array; it was left unchanged.');
+  }
+
+  let removed = 0;
+  const remaining = entries.filter((entry) => {
+    // V21.2.10 stores strings. Accept the earlier object form, but never
+    // discard an entry that cannot be normalized to this exact owner folder.
+    const path = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && !Array.isArray(entry)
+        ? entry.path
+        : null;
+    const normalized = normalizeOwnedStoragePath(owner, path);
+    if (!normalized) throw new Error('Legacy cleanup queue contains an invalid or foreign path; it was left unchanged.');
+    if (!resolved.has(normalized)) return true;
+    removed += 1;
+    return false;
+  });
+
+  if (removed > 0) {
+    if (remaining.length) storage.setItem(key, JSON.stringify(remaining));
+    else storage.removeItem(key);
+  }
+  return { removed, remaining: remaining.length };
 }
