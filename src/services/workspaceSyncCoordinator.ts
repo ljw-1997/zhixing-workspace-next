@@ -19,7 +19,7 @@ const RETRY_BASE_MS = 4_000;
 const RETRY_MAX_MS = 5 * 60 * 1000;
 
 export interface WorkspaceSyncCoordinatorState {
-  connection: 'starting' | 'local-only' | 'signed-out' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+  connection: 'starting' | 'local-only' | 'signed-out' | 'connecting' | 'connected' | 'reconnecting' | 'password-recovery' | 'error';
   userId: string;
   remoteRevision: number | null;
   remoteUpdatedAt: string;
@@ -53,6 +53,25 @@ const state = ref<WorkspaceSyncCoordinatorState>({
 });
 
 export const workspaceSyncState = readonly(state);
+
+const PASSWORD_RECOVERY_SESSION_KEY = 'zhixing-workspace-next.password-recovery.v1';
+
+function readPasswordRecoveryMarker(): boolean {
+  try { return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(PASSWORD_RECOVERY_SESSION_KEY) === '1'; }
+  catch { return false; }
+}
+
+function setPasswordRecovery(active: boolean): void {
+  try {
+    if (active) sessionStorage.setItem(PASSWORD_RECOVERY_SESSION_KEY, '1');
+    else sessionStorage.removeItem(PASSWORD_RECOVERY_SESSION_KEY);
+  } catch { /* Browser storage may be unavailable; the in-memory guard still applies. */ }
+  passwordRecoveryMode.value = active;
+}
+
+/** True while the browser holds a Supabase password recovery session. */
+export const passwordRecoveryMode = ref(readPasswordRecoveryMarker());
+
 
 let store: WorkspaceStoreAdapter | null = null;
 let started = false;
@@ -162,7 +181,7 @@ function clearReconnectTimer() {
 }
 
 function scheduleReconnect(expectedGeneration: number) {
-  if (!started || expectedGeneration !== generation || !activeUserId || retryTimer !== null) return;
+  if (!started || expectedGeneration !== generation || !activeUserId || retryTimer !== null || passwordRecoveryMode.value) return;
   const delay = getSyncRetryDelay(retryAttempt, Math.random(), RETRY_BASE_MS, RETRY_MAX_MS);
   retryAttempt += 1;
   state.value.retryAttempt = retryAttempt;
@@ -214,7 +233,7 @@ function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null
 
 async function pollRemoteRevision(expectedGeneration: number) {
   const expectedUserId = activeUserId;
-  if (!started || expectedGeneration !== generation || !expectedUserId || document.hidden) return;
+  if (!started || expectedGeneration !== generation || !expectedUserId || document.hidden || passwordRecoveryMode.value) return;
   try {
     const meta = await fetchRemoteWorkspaceRevision();
     if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
@@ -249,7 +268,7 @@ async function pollRemoteRevision(expectedGeneration: number) {
 
 async function establishRealtime(expectedGeneration: number) {
   const expectedUserId = activeUserId;
-  if (!started || expectedGeneration !== generation || !expectedUserId) return;
+  if (!started || expectedGeneration !== generation || !expectedUserId || passwordRecoveryMode.value) return;
   await closeRemoteSubscription();
   if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
   try {
@@ -284,6 +303,7 @@ async function establishRealtime(expectedGeneration: number) {
 }
 
 function startPolling(expectedGeneration: number) {
+  if (passwordRecoveryMode.value) return;
   if (pollTimer !== null) window.clearInterval(pollTimer);
   pollTimer = window.setInterval(() => {
     void pollRemoteRevision(expectedGeneration);
@@ -346,7 +366,7 @@ async function connectUser(userId: string, expectedGeneration: number) {
 }
 
 async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> {
-  if (!started || expectedGeneration !== generation) return;
+  if (!started || expectedGeneration !== generation || passwordRecoveryMode.value) return;
     let client: SupabaseClient | null;
     try { client = await getSupabaseClient(); }
     catch (error) {
@@ -354,7 +374,7 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
       setMessage('加载 Supabase 客户端失败：' + String((error as Error)?.message || error));
       return;
     }
-    if (expectedGeneration !== generation) return;
+    if (expectedGeneration !== generation || passwordRecoveryMode.value) return;
     if (client !== activeClient) {
       if (unsubscribeAuth) unsubscribeAuth();
       unsubscribeAuth = null;
@@ -364,8 +384,26 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
       activeUserId = '';
       latestRevision = null;
       if (client) {
-        const auth = client.auth.onAuthStateChange(() => {
-          window.setTimeout(() => { void refreshCoordinator(); }, 0);
+        const auth = client.auth.onAuthStateChange((event, session) => {
+          if (event === 'PASSWORD_RECOVERY') {
+            setPasswordRecovery(true);
+            clearRuntimeTimers();
+            activeUserId = '';
+            state.value.connection = 'password-recovery';
+            state.value.userId = session?.user?.id || '';
+            state.value.remoteRevision = null;
+            state.value.remoteChanged = false;
+            state.value.externalChange = false;
+            setMessage('Supabase 密码重置链接已验证。请设置新密码；密码恢复期间已暂停云端同步监听。');
+            void closeRemoteSubscription();
+            return;
+          }
+          if (event === 'USER_UPDATED' || event === 'SIGNED_IN' || (event === 'INITIAL_SESSION' && !session)) {
+            setPasswordRecovery(false);
+          }
+          window.setTimeout(() => {
+            if (!passwordRecoveryMode.value) void refreshCoordinator();
+          }, 0);
         });
         unsubscribeAuth = () => auth.data.subscription.unsubscribe();
       }
