@@ -343,10 +343,13 @@ def main() -> None:
             # The existing bold mark must survive the heading-to-list conversion.
             expect(editor.locator("ol li strong")).to_contain_text("Alpha")
 
-            # Save, reload and reopen a composed note to verify HTML and media persistence.
+            # Save/reload persistence starts from a fresh paragraph, independent of prior list/mark state.
+            dialog.get_by_role("button", name="取消").click()
+            dialog, editor, blocks, fonts, sizes, colors, highlights = open_new_editor()
             reset_selection(editor, "Persisted Alpha")
             dialog.get_by_role("button", name="加粗").click()
             dialog.get_by_role("button", name="斜体").click()
+            expect(editor.locator("strong em, em strong")).to_contain_text("Persisted Alpha")
             editor.press("Control+End")
 
             # Image and ordinary file insertion use the existing IndexedDB media adapter.
