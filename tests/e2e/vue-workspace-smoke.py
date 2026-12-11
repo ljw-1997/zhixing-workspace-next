@@ -410,7 +410,7 @@ def main() -> None:
             workspace_panel = settings_page.locator(".panel").filter(has_text="本地工作区")
             profile_input = workspace_panel.locator('input[autocomplete="nickname"]')
             original_profile_name = profile_input.input_value()
-            json_file_input = workspace_panel.locator('input[type="file"]')
+            json_file_input = workspace_panel.locator('input[type="file"][accept="application/json,.json"]')
 
             with page.expect_download(timeout=10000) as json_download_info:
                 settings_page.get_by_role("button", name="导出 JSON 备份").click()
