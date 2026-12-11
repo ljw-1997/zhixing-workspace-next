@@ -112,7 +112,10 @@ test('automatic push is blocked until a non-empty cloud baseline is explicitly e
 });
 
 test('auto push uses debounce, bounded retry and pauses for edits, conflicts and external updates', async () => {
-  const coordinator = await read('../src/services/workspaceSyncCoordinator.ts');
+  const [coordinator, policy] = await Promise.all([
+    read('../src/services/workspaceSyncCoordinator.ts'),
+    read('../src/domain/workspace/auto-sync-utils.mjs'),
+  ]);
   const autoRun = coordinator.slice(
     coordinator.indexOf('async function runAutomaticPush('),
     coordinator.indexOf('function onWorkspaceFingerprintChanged('),
