@@ -201,7 +201,8 @@ def main() -> None:
             page.reload(wait_until="networkidle")
             expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
 
-            # Ledger: create a bookkeeper and one expense in the isolated local workspace.
+            # Ledger: cover reusable templates, immutable transaction snapshots,
+            # income/expense totals, category/bookkeeper analytics and date/type filters.
             navigation.get_by_role("link", name="记账").click()
             expect(page.locator(".ledger-page .page-intro h2")).to_have_text("记账")
 
@@ -216,20 +217,244 @@ def main() -> None:
             person_dialog.get_by_role("button", name="保存").click()
             expect(people_section).to_contain_text(person_name, timeout=10000)
 
+            people_section.get_by_role("button", name="＋ 添加").click()
+            second_person_dialog = page.get_by_role("dialog", name="新增记账人")
+            second_person_name = "E2E 第二记账人"
+            second_person_dialog.locator("input").fill(second_person_name)
+            second_person_dialog.get_by_role("button", name="保存").click()
+            expect(people_section).to_contain_text(second_person_name, timeout=10000)
+
+            # Create a dedicated expense category and a template mapped to it.
+            category_section = page.locator(".ledger-manage-grid > section").nth(2)
+            category_section.get_by_role("button", name="＋ 添加").click()
+            category_dialog = page.get_by_role("dialog", name="新增收支类别")
+            category_name = "E2E 模板专用类别"
+            category_dialog.locator("input").nth(0).fill(category_name)
+            category_dialog.locator("select").nth(0).select_option("expense")
+            category_dialog.locator('input[type="color"]').fill("#b97861")
+            category_dialog.get_by_role("button", name="保存").click()
+            expect(category_section).to_contain_text(category_name, timeout=10000)
+
+            items_section = page.locator(".ledger-manage-grid > section").nth(1)
+            items_section.get_by_role("button", name="＋ 添加").click()
+            item_dialog = page.get_by_role("dialog", name="新增记账事项")
+            template_name = "E2E 模板早餐"
+            renamed_template_name = "E2E 模板早餐（已改名）"
+            item_dialog.locator("input").fill(template_name)
+            item_dialog.locator("select").nth(0).select_option("expense")
+            item_dialog.locator("select").nth(1).select_option(label=category_name)
+            item_dialog.get_by_role("button", name="保存").click()
+            template_row = items_section.locator(".ledger-manage-row").filter(has_text=template_name)
+            expect(template_row).to_be_visible(timeout=10000)
+            expect(template_row).to_contain_text(category_name)
+
+            # Reusing a template by entering its name must select the template's
+            # configured category, not simply keep the first/default expense category.
+            page.get_by_role("button", name="记支出").click()
+            template_expense_dialog = page.get_by_role("dialog", name="记录支出")
+            expect(template_expense_dialog).to_be_visible()
+            template_expense_dialog.locator("select").nth(1).select_option(label=person_name)
+            template_expense_dialog.locator('input[placeholder="0.00"]').fill("42.60")
+            expense_title = template_name
+            item_input = template_expense_dialog.locator(
+                'input[placeholder="例如：早餐、地铁、房租、工资"]'
+            )
+            item_input.fill(template_name)
+            item_input.press("Tab")
+            chosen_category = template_expense_dialog.locator("select").nth(2).locator(
+                "option:checked"
+            ).text_content()
+            assert chosen_category.strip() == category_name, (
+                "Selecting a saved ledger item template must apply its default category."
+            )
+            template_expense_dialog.get_by_role("button", name="保存").click()
+
+            template_expense_row = page.locator(".ledger-table tbody tr").filter(has_text=expense_title)
+            expect(template_expense_row).to_be_visible(timeout=10000)
+            expect(template_expense_row).to_contain_text(person_name)
+            expect(template_expense_row).to_contain_text(category_name)
+            expect(template_expense_row).to_contain_text("42.60")
+
+            # Rename and delete the reusable template. Existing transaction
+            # item/category names are historical snapshots and must not be rewritten.
+            template_row.get_by_role("button", name="编辑").click()
+            edit_item_dialog = page.get_by_role("dialog", name="编辑记账事项")
+            edit_item_dialog.locator("input").fill(renamed_template_name)
+            edit_item_dialog.get_by_role("button", name="保存").click()
+            renamed_template_row = items_section.locator(".ledger-manage-row").filter(
+                has_text=renamed_template_name
+            )
+            expect(renamed_template_row).to_be_visible(timeout=10000)
+            expect(template_expense_row).to_contain_text(template_name)
+            expect(template_expense_row).to_contain_text(category_name)
+            expect(template_expense_row).not_to_contain_text(renamed_template_name)
+
+            page.once("dialog", lambda dialog: dialog.accept())
+            renamed_template_row.get_by_role("button", name="删除").click()
+            expect(
+                items_section.locator(".ledger-manage-row").filter(has_text=renamed_template_name)
+            ).to_have_count(0, timeout=10000)
+            expect(template_expense_row).to_be_visible()
+            expect(template_expense_row).to_contain_text(template_name)
+            expect(template_expense_row).to_contain_text(category_name)
+
+            # Add a second expense for the other bookkeeper and a base expense.
+            expense_title = "E2E 测试早餐支出"
             page.get_by_role("button", name="记支出").click()
             expense_dialog = page.get_by_role("dialog", name="记录支出")
-            expect(expense_dialog).to_be_visible()
             expense_dialog.locator("select").nth(1).select_option(label=person_name)
             expense_dialog.locator('input[placeholder="0.00"]').fill("68.50")
-            expense_title = "E2E 测试早餐支出"
             expense_dialog.locator('input[placeholder="例如：早餐、地铁、房租、工资"]').fill(expense_title)
             expense_dialog.get_by_role("button", name="保存").click()
-
             expense_row = page.locator(".ledger-table tbody tr").filter(has_text=expense_title)
             expect(expense_row).to_be_visible(timeout=10000)
             expect(expense_row).to_contain_text(person_name)
             expect(expense_row).to_contain_text("68.50")
-            expect(page.locator(".ledger-page")).to_contain_text("1 笔支出")
+
+            page.get_by_role("button", name="记收入").click()
+            income_dialog = page.get_by_role("dialog", name="记录收入")
+            income_dialog.locator("select").nth(1).select_option(label=person_name)
+            income_dialog.locator('input[placeholder="0.00"]').fill("300.00")
+            income_title = "E2E 测试工资收入"
+            income_dialog.locator('input[placeholder="例如：早餐、地铁、房租、工资"]').fill(income_title)
+            income_dialog.get_by_role("button", name="保存").click()
+            income_row = page.locator(".ledger-table tbody tr").filter(has_text=income_title)
+            expect(income_row).to_be_visible(timeout=10000)
+            expect(income_row).to_contain_text(person_name)
+            expect(income_row).to_contain_text("300.00")
+
+            page.get_by_role("button", name="记支出").click()
+            second_expense_dialog = page.get_by_role("dialog", name="记录支出")
+            second_expense_dialog.locator("select").nth(1).select_option(label=second_person_name)
+            second_expense_dialog.locator('input[placeholder="0.00"]').fill("20.00")
+            second_expense_title = "E2E 第二记账人交通支出"
+            second_expense_dialog.locator(
+                'input[placeholder="例如：早餐、地铁、房租、工资"]'
+            ).fill(second_expense_title)
+            second_expense_dialog.get_by_role("button", name="保存").click()
+            second_expense_row = page.locator(".ledger-table tbody tr").filter(
+                has_text=second_expense_title
+            )
+            expect(second_expense_row).to_be_visible(timeout=10000)
+            expect(second_expense_row).to_contain_text(second_person_name)
+            expect(second_expense_row).to_contain_text("20.00")
+
+            # Add a transaction four calendar months back. It must be excluded
+            # from month/quarter totals but included in all-time statistics.
+            older_date = page.evaluate("""() => {
+              const date = new Date();
+              date.setDate(1);
+              date.setMonth(date.getMonth() - 4);
+              return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-01`;
+            }""")
+            page.get_by_role("button", name="记支出").click()
+            older_expense_dialog = page.get_by_role("dialog", name="记录支出")
+            older_expense_dialog.locator("select").nth(1).select_option(label=person_name)
+            older_expense_dialog.locator('input[type="date"]').fill(older_date)
+            older_expense_dialog.locator('input[placeholder="0.00"]').fill("15.00")
+            older_expense_title = "E2E 超出三个月历史支出"
+            older_expense_dialog.locator(
+                'input[placeholder="例如：早餐、地铁、房租、工资"]'
+            ).fill(older_expense_title)
+            older_expense_dialog.get_by_role("button", name="保存").click()
+            expect(
+                page.locator(".ledger-table tbody tr").filter(has_text=older_expense_title)
+            ).to_have_count(0)
+            expect(page.locator(".ledger-summary-grid article").nth(3)).to_contain_text("4")
+
+            summary_cards = page.locator(".ledger-summary-grid article")
+            expect(summary_cards).to_have_count(4)
+            expect(summary_cards.nth(0)).to_contain_text("¥300.00")
+            expect(summary_cards.nth(1)).to_contain_text("¥131.10")
+            expect(summary_cards.nth(2)).to_contain_text("¥168.90")
+            expect(summary_cards.nth(3)).to_contain_text("4")
+            custom_category_stat = page.locator(".ledger-distribution-row").filter(
+                has_text=category_name
+            )
+            expect(custom_category_stat).to_contain_text("¥42.60")
+            expect(custom_category_stat).to_contain_text("1 笔")
+            first_person_stat = page.locator(".ledger-people > button").filter(has_text=person_name)
+            expect(first_person_stat).to_contain_text("2 笔")
+            expect(first_person_stat).to_contain_text("¥111.10")
+            second_person_stat = page.locator(".ledger-people > button").filter(
+                has_text=second_person_name
+            )
+            expect(second_person_stat).to_contain_text("1 笔")
+            expect(second_person_stat).to_contain_text("¥20.00")
+
+            # Quarter excludes the older transaction; all-time includes it.
+            time_filters = page.locator(".ledger-filters > div").nth(0)
+            time_filters.get_by_role("button", name="近三个月").click()
+            expect(summary_cards.nth(3)).to_contain_text("4")
+            expect(
+                page.locator(".ledger-table tbody tr").filter(has_text=older_expense_title)
+            ).to_have_count(0)
+
+            time_filters.get_by_role("button", name="全部时间").click()
+            expect(summary_cards.nth(0)).to_contain_text("¥300.00")
+            expect(summary_cards.nth(1)).to_contain_text("¥146.10")
+            expect(summary_cards.nth(2)).to_contain_text("¥153.90")
+            expect(summary_cards.nth(3)).to_contain_text("5")
+            expect(
+                page.locator(".ledger-table tbody tr").filter(has_text=older_expense_title)
+            ).to_be_visible(timeout=10000)
+            expect(page.locator(".ledger-trend")).to_contain_text("¥131.10")
+
+            # Type filters must recalculate the summary and category breakdown.
+            type_filters = page.locator(".ledger-filters > div").nth(1)
+            type_filters.get_by_role("button", name="收入").click()
+            expect(summary_cards).to_have_count(2)
+            expect(summary_cards.nth(0)).to_contain_text("¥300.00")
+            expect(summary_cards.nth(0)).to_contain_text("1 笔收入")
+            expect(summary_cards.nth(1)).to_contain_text("1")
+            expect(income_row).to_be_visible()
+            expect(template_expense_row).to_have_count(0)
+
+            type_filters.get_by_role("button", name="支出").click()
+            expect(summary_cards.nth(0)).to_contain_text("¥146.10")
+            expect(summary_cards.nth(0)).to_contain_text("4 笔支出")
+            expect(summary_cards.nth(1)).to_contain_text("4")
+            expect(custom_category_stat).to_contain_text("¥42.60")
+            expect(income_row).to_have_count(0)
+
+            # Bookkeeper filtering changes both the totals and contribution view.
+            type_filters.get_by_role("button", name="全部").click()
+            person_filters = page.locator(".ledger-filters > div").nth(2)
+            person_filters.get_by_role("button", name=person_name).click()
+            expect(summary_cards.nth(0)).to_contain_text("¥300.00")
+            expect(summary_cards.nth(1)).to_contain_text("¥126.10")
+            expect(summary_cards.nth(2)).to_contain_text("¥173.90")
+            expect(summary_cards.nth(3)).to_contain_text("4")
+            person_filters.get_by_role("button", name=second_person_name).click()
+            expect(summary_cards.nth(0)).to_contain_text("¥0.00")
+            expect(summary_cards.nth(1)).to_contain_text("¥20.00")
+            expect(summary_cards.nth(2)).to_contain_text("-¥20.00")
+            expect(summary_cards.nth(3)).to_contain_text("1")
+            expect(second_expense_row).to_be_visible()
+            person_filters.get_by_role("button", name="全部记账人").click()
+            expect(summary_cards.nth(3)).to_contain_text("5")
+
+            page.reload(wait_until="networkidle")
+            expect(page.locator(".ledger-page .page-intro h2")).to_have_text("记账", timeout=10000)
+            expect(page.locator(".ledger-summary-grid article").nth(0)).to_contain_text("¥300.00")
+            expect(page.locator(".ledger-summary-grid article").nth(1)).to_contain_text("¥131.10")
+            persisted_template_transaction = page.locator(".ledger-table tbody tr").filter(
+                has_text=template_name
+            )
+            expect(persisted_template_transaction).to_be_visible(timeout=10000)
+            expect(persisted_template_transaction).to_contain_text(category_name)
+            expect(page.locator(".ledger-table tbody tr").filter(has_text=older_expense_title)).to_have_count(0)
+
+            manage = page.locator("details.ledger-manage")
+            manage.locator("summary").click()
+            items_section = page.locator(".ledger-manage-grid > section").nth(1)
+            expect(
+                items_section.locator(".ledger-manage-row").filter(has_text=renamed_template_name)
+            ).to_have_count(0)
+            expect(
+                items_section.locator(".ledger-manage-row").filter(has_text=template_name)
+            ).to_have_count(0)
+
 
             # Resources: verify create/edit, URL validation and duplicate rejection,
             # combined category/tag/search filters, and delete/undo in the isolated workspace.
@@ -805,7 +1030,7 @@ def main() -> None:
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger, resources, knowledge local media, JSON V5 and full ZIP recovery, damaged snapshot download/reset, malformed recovery rejection, fresh-profile media restore, CRC fail-closed, reload, and delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger template reuse/rename/delete snapshots, income/expense analytics and bookkeeper/date/type filters, resources, knowledge local media, JSON V5 and full ZIP recovery, Recovery mode, reload, and delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()

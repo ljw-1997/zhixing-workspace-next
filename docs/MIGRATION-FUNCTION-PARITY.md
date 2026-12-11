@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | 总览 | 近期记录、领域和工作区摘要 | `src/views/DashboardView.vue`、Workspace store | 当前测试覆盖 store/domain 基础 | 待完成 |
 | 日常记录 | 新建、查看、编辑、删除、撤销、日期/领域筛选 | `RecordsView.vue`、`records-domain`、Workspace store | `records-domain.test.mjs` | 待完成 |
-| 记账 | 记账人、收支类别、事项模板、交易增改删、时间/人员/类型筛选、历史快照 | `LedgerView.vue`、ledger domain/store | `ledger-domain.test.mjs`、`ledger-store-contract.test.mjs` | 待完成 |
+| 记账 | 记账人、收支类别、事项模板、交易增改删、时间/人员/类型筛选、历史快照 | `LedgerView.vue`、ledger domain/store | `ledger-domain.test.mjs`、`ledger-store-contract.test.mjs` + Vue Chromium：模板默认类别复用、模板改名/删除与交易历史快照、收入/支出/结余、类别/人员统计、月份/季度/全部时间和类型/人员筛选、刷新持久化 | 浏览器验收已加入本轮 PR；CI 结果待核验 |
 | 资源收藏 | 新建、编辑、删除、网址校验、分类标签、重复检查 | `ResourcesView.vue`、resources domain/store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` | 待完成 |
 | 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试 | 待完成 |
 | 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs` 与知识库合同测试；需继续核对按钮级行为 | 待完成 |
