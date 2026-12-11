@@ -107,8 +107,9 @@ export const MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE = 100;
 
 /**
  * A file is only eligible for manual orphan cleanup when every safety signal
- * is affirmative and both Storage timestamps prove it has been stable for the
- * full grace period. Missing or malformed timestamps always fail closed.
+ * is affirmative, it has been continuously observed as unreferenced for the
+ * full grace period under one workspace baseline, and both Storage timestamps
+ * prove it has been stable for the same period. Missing timestamps always fail closed.
  */
 export function isEligibleCloudMediaCleanupCandidate(
   entry,
