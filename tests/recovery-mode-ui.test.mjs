@@ -33,10 +33,13 @@ test('recovery mode accepts ZIP and JSON backup import without syncing the cloud
   const store = await read('../src/stores/workspace.ts');
   assert.match(view, /restoreWorkspaceZipBackup\(/);
   assert.match(view, /store\.restoreFromFullZip\(state, reviewedFingerprint\)/);
-  assert.match(view, /await store\.importJson\(await file\.text\(\)\)/);
+  assert.match(view, /await store\.restoreJsonFromRecovery\(await file\.text\(\)\)/);
   assert.match(view, /acknowledgeExternalWorkspaceImport\(\)/);
   assert.match(view, /云端工作区未自动更改/);
   assert.match(store, /recoveryRequired\.value = false/);
+  assert.match(store, /async function restoreJsonFromRecovery\(text: string\)/);
+  assert.match(store, /parseWorkspaceBackup\(text\)/);
+  assert.match(store, /replaceWorkspaceIfFingerprint\(/);
   assert.match(store, /mirrorLegacyWorkspace\(row\.state\)/);
 });
 
