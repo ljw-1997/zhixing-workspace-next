@@ -2,7 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useWorkspaceStore } from './stores/workspace';
-import { startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
+import { passwordRecoveryMode, startWorkspaceSyncCoordinator, workspaceSyncState } from './services/workspaceSyncCoordinator';
 
 const store = useWorkspaceStore();
 const syncState = workspaceSyncState;
@@ -17,6 +17,13 @@ const pageTitle = computed(() => String(route.meta.title || '知行台'));
 watch(() => route.query.q, (value) => {
   searchText.value = typeof value === 'string' ? value : '';
 }, { immediate: true });
+
+watch(passwordRecoveryMode, (active) => {
+  if (active && route.name !== 'settings') {
+    void router.replace({ name: 'settings' });
+  }
+}, { immediate: true });
+
 
 function submitGlobalSearch() {
   const query = searchText.value.trim();
