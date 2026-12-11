@@ -169,14 +169,14 @@ def main() -> None:
             resource_detail = page.get_by_role("dialog", name="资源详情")
             expect(resource_detail).to_be_visible(timeout=10000)
             expect(resource_detail.locator(".resources-detail-section h3").first).to_have_text(resource_title)
-            resource_detail.get_by_role("button", name="关闭", exact=True).click()
+            resource_detail.locator(".resources-dialog-actions").get_by_role("button", name="关闭", exact=True).click()
 
             submit_search(SHARED_QUERY)
             page.locator(".workspace-search-result").filter(has_text=record_title).click()
             record_detail = page.get_by_role("dialog", name="日常记录详情")
             expect(record_detail).to_be_visible(timeout=10000)
             expect(record_detail.locator(".records-detail-top h3")).to_have_text(record_title)
-            record_detail.get_by_role("button", name="关闭", exact=True).click()
+            record_detail.locator(".records-detail-actions").get_by_role("button", name="关闭", exact=True).click()
 
             # The local search index is rebuilt from the persisted workspace after reload.
             page.reload(wait_until="networkidle")
