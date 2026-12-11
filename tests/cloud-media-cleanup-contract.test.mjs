@@ -71,6 +71,32 @@ test('legacy queue paths are pruned only after the final Storage absence verific
   assert.match(cleanup.slice(queuePrune), /legacyQueueWarning/);
 });
 
+
+test('cleanup requires a separate 24-hour unreferenced observation under one verified workspace baseline', async () => {
+  const [service, utility] = await Promise.all([
+    read('../src/services/cloudMediaRepository.ts'),
+    read('../src/domain/media/cloud-media-utils.mjs'),
+  ]);
+  assert.match(service, /CLEANUP_GRACE_LEDGER_PREFIX/);
+  assert.match(service, /reconcileCloudMediaCleanupGraceLedger\(/);
+  assert.match(service, /remoteRevision, localFingerprint, remoteFingerprint/);
+  assert.match(service, /window\.localStorage\.setItem\(graceKey, grace\.ledger\)/);
+  assert.match(service, /reviewAsUnused: false,[\s\S]*?unreferencedSince: null/);
+  assert.match(utility, /unreferencedSince > currentTime - grace/);
+  assert.match(utility, /remoteRevision/);
+  assert.match(utility, /pendingCleanup: entry\.pendingCleanup/);
+  assert.match(utility, /entry\.pendingReconciliation === false/);
+});
+
+test('cleanup grace ledger restarts whenever workspace baseline, queue intent, or object metadata changes', async () => {
+  const utility = await read('../src/domain/media/cloud-media-utils.mjs');
+  assert.match(utility, /previousContext\.remoteRevision/);
+  assert.match(utility, /previousContext\.localFingerprint/);
+  assert.match(utility, /previousContext\.remoteFingerprint/);
+  assert.match(utility, /prior\.updatedAt === updatedAt/);
+  assert.match(utility, /prior\.pendingCleanup === entry\.pendingCleanup/);
+});
+
 test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
   const service = await read('../src/services/cloudMediaRepository.ts');
   assert.match(service, /if \(!report\.scanComplete\)/);
