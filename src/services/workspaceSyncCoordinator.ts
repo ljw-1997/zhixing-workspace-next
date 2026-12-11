@@ -11,7 +11,19 @@ import {
   subscribeToRemoteWorkspace,
   type PushResult,
 } from './supabaseWorkspaceService';
-import { getSyncRetryDelay, isNewerRemoteRevision, retryWithBackoff } from '../domain/workspace/sync-coordinator-utils.mjs';
+import { getSyncRetryDelay, isNewerRemoteRevision, isRetryableSyncError, retryWithBackoff } from '../domain/workspace/sync-coordinator-utils.mjs';
+import {
+  canAutomaticallyPushWorkspace,
+  WORKSPACE_AUTO_PUSH_DEBOUNCE_MS,
+  WORKSPACE_AUTO_PUSH_FOLLOWUP_MS,
+  WORKSPACE_AUTO_PUSH_RETRY_BASE_MS,
+  WORKSPACE_AUTO_PUSH_RETRY_MAX_MS,
+} from '../domain/workspace/auto-sync-utils.mjs';
+import {
+  acknowledgePreparedWorkspaceMedia,
+  prepareWorkspaceMediaForCloud,
+  type PreparedWorkspaceMedia,
+} from './workspaceMediaSyncService';
 
 const SYNC_CHANNEL = 'zhixing-workspace-sync-v1';
 const POLL_INTERVAL_MS = 20_000;
@@ -27,6 +39,10 @@ export interface WorkspaceSyncCoordinatorState {
   localDirty: boolean;
   externalChange: boolean;
   passwordRecovery: boolean;
+  autoSyncEnabled: boolean;
+  autoPushInFlight: boolean;
+  autoPushRetryAttempt: number;
+  autoPushRetryInMs: number;
   retryAttempt: number;
   retryInMs: number;
   lastCheckedAt: string;
@@ -36,7 +52,10 @@ export interface WorkspaceSyncCoordinatorState {
 interface WorkspaceStoreAdapter {
   workspace: WorkspaceV5;
   initialized: boolean;
+  legacyUpdateAvailable: boolean;
+  recoveryRequired: boolean;
   markExternalWorkspaceUpdate(reason?: string): void;
+  applyMediaReferenceRewrite(candidate: unknown, expectedFingerprint: string): Promise<WorkspaceV5>;
 }
 
 const state = ref<WorkspaceSyncCoordinatorState>({
@@ -48,6 +67,10 @@ const state = ref<WorkspaceSyncCoordinatorState>({
   localDirty: false,
   externalChange: false,
   passwordRecovery: false,
+  autoSyncEnabled: false,
+  autoPushInFlight: false,
+  autoPushRetryAttempt: 0,
+  autoPushRetryInMs: 0,
   retryAttempt: 0,
   retryInMs: 0,
   lastCheckedAt: '',
@@ -63,6 +86,11 @@ let unsubscribeAuth: (() => void) | null = null;
 let unsubscribeRemote: (() => Promise<void>) | null = null;
 let pollTimer: number | null = null;
 let retryTimer: number | null = null;
+let autoPushTimer: number | null = null;
+let autoPushInFlight = false;
+let autoPushRequested = false;
+let autoPushAttempt = 0;
+let autoPushSnapshot: { expectedRevision: number; fingerprint: string } | null = null;
 let retryAttempt = 0;
 let generation = 0;
 let refreshPromise: Promise<void> | null = null;
@@ -83,11 +111,32 @@ function currentFingerprint(): string {
   return workspaceFingerprint(store.workspace);
 }
 
+function clearAutoPushTimer() {
+  if (autoPushTimer !== null) window.clearTimeout(autoPushTimer);
+  autoPushTimer = null;
+  state.value.autoPushRetryInMs = 0;
+}
+
+function disableAutomaticSync() {
+  state.value.autoSyncEnabled = false;
+  autoPushRequested = false;
+  clearAutoPushTimer();
+}
+
+function enableAutomaticSync() {
+  if (state.value.remoteRevision === null || state.value.remoteRevision < 1
+    || state.value.remoteChanged || state.value.externalChange || state.value.passwordRecovery) {
+    return;
+  }
+  state.value.autoSyncEnabled = true;
+}
+
 function clearRuntimeTimers() {
   if (pollTimer !== null) window.clearInterval(pollTimer);
   if (retryTimer !== null) window.clearTimeout(retryTimer);
   pollTimer = null;
   retryTimer = null;
+  clearAutoPushTimer();
 }
 
 async function closeRemoteSubscription() {
@@ -103,6 +152,7 @@ function setMessage(message: string) {
 }
 
 function markExternalChange(message: string) {
+  disableAutomaticSync();
   state.value.externalChange = true;
   state.value.remoteChanged = false;
   state.value.remoteRevision = null;
@@ -122,15 +172,194 @@ function broadcastLocalChange(fingerprint: string) {
   } catch { /* localStorage remains the compatibility signal */ }
 }
 
+function canStartAutomaticPush(): boolean {
+  return canAutomaticallyPushWorkspace({
+    autoSyncEnabled: state.value.autoSyncEnabled,
+    connection: state.value.connection,
+    userId: activeUserId,
+    remoteRevision: latestRevision,
+    localDirty: state.value.localDirty,
+    remoteChanged: state.value.remoteChanged,
+    externalChange: state.value.externalChange,
+    passwordRecovery: state.value.passwordRecovery,
+    hasActiveDraft: hasActiveWorkspaceDraft(),
+    legacyUpdateAvailable: store?.legacyUpdateAvailable ?? true,
+    recoveryRequired: store?.recoveryRequired ?? true,
+    autoPushInFlight,
+  });
+}
+
+function scheduleAutomaticPush(delayMs = WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration = generation) {
+  if (!started || expectedGeneration !== generation || !state.value.autoSyncEnabled) return;
+  if (autoPushInFlight) {
+    autoPushRequested = true;
+    return;
+  }
+  if (!canStartAutomaticPush()) {
+    // An open edit form is a temporary pause, not a reason to lose the dirty
+    // snapshot. Recheck after the debounce until the user closes/saves it.
+    if (hasActiveWorkspaceDraft() && state.value.autoSyncEnabled
+      && !state.value.remoteChanged && !state.value.externalChange && !state.value.passwordRecovery) {
+      clearAutoPushTimer();
+      autoPushTimer = window.setTimeout(() => {
+        autoPushTimer = null;
+        scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration);
+      }, WORKSPACE_AUTO_PUSH_DEBOUNCE_MS);
+    }
+    return;
+  }
+  clearAutoPushTimer();
+  const delay = Math.max(0, Math.floor(Number(delayMs) || 0));
+  state.value.autoPushRetryInMs = delay;
+  autoPushTimer = window.setTimeout(() => {
+    autoPushTimer = null;
+    state.value.autoPushRetryInMs = 0;
+    void runAutomaticPush(expectedGeneration);
+  }, delay);
+}
+
+async function runAutomaticPush(expectedGeneration: number): Promise<void> {
+  if (!started || expectedGeneration !== generation || autoPushInFlight) return;
+  if (!canStartAutomaticPush() || !store) return;
+
+  const expectedUserId = activeUserId;
+  const expectedRevision = latestRevision;
+  if (!expectedUserId || expectedRevision === null || expectedRevision < 1) return;
+
+  const snapshot = structuredClone(store.workspace) as WorkspaceV5;
+  const originalFingerprint = workspaceFingerprint(snapshot);
+  if (!originalFingerprint || originalFingerprint === acknowledgedFingerprint) {
+    state.value.localDirty = false;
+    return;
+  }
+  if (hasActiveWorkspaceDraft()) {
+    scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_DEBOUNCE_MS, expectedGeneration);
+    return;
+  }
+
+  autoPushInFlight = true;
+  autoPushRequested = false;
+  state.value.autoPushInFlight = true;
+  setMessage('本机工作区已保存，正在准备附件并自动推送到云端…');
+  let prepared: PreparedWorkspaceMedia | null = null;
+  try {
+    prepared = await prepareWorkspaceMediaForCloud(snapshot, (progress) => {
+      if (expectedGeneration === generation && activeUserId === expectedUserId) {
+        setMessage(progress.message);
+      }
+    });
+
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    if (!state.value.autoSyncEnabled || state.value.remoteChanged || state.value.externalChange
+      || state.value.passwordRecovery || latestRevision !== expectedRevision) {
+      setMessage('准备附件期间云端版本或登录状态发生变化。本次自动推送已取消，附件待核验记录仍保留。');
+      return;
+    }
+    if (hasActiveWorkspaceDraft()) {
+      autoPushRequested = true;
+      setMessage('检测到未保存的编辑草稿。本次推送已暂停；草稿关闭后会继续同步。');
+      return;
+    }
+    if (workspaceFingerprint(store.workspace) !== originalFingerprint) {
+      autoPushRequested = true;
+      setMessage('附件准备期间本地又有新修改。本次旧快照未提交，正在转为准备最新版本。');
+      return;
+    }
+
+    autoPushSnapshot = { expectedRevision, fingerprint: prepared.fingerprint };
+    const result = await pushWorkspaceWithRetry(prepared.state, expectedRevision);
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+
+    if (result.status === 'conflict') {
+      markRemoteWorkspaceConflict(result.current?.revision ?? null, result.current?.updated_at || '');
+      return;
+    }
+
+    // The row is committed by revision CAS. Reconciliation markers are removed
+    // only for this exact prepared snapshot, never on upload/transport success alone.
+    let reconciliationWarning = '';
+    try { await acknowledgePreparedWorkspaceMedia(prepared); }
+    catch (cause) {
+      reconciliationWarning = ' 云端已确认，但附件待核验队列未完全清理；后续盘点会继续保护这些对象。'
+        + ((cause as Error).message || '');
+    }
+
+    let mediaRewriteWarning = '';
+    if (prepared.changed) {
+      try {
+        await store.applyMediaReferenceRewrite(prepared.state, prepared.originalFingerprint);
+      } catch (cause) {
+        // A newer local edit may have landed while CAS was in flight. Keep its
+        // IndexedDB blobs and do not replace its workspace with an older snapshot.
+        mediaRewriteWarning = ' 本地媒体引用尚未切换；较新的本地修改和原始附件已保留。'
+          + ((cause as Error).message || '');
+      }
+    }
+
+    acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, prepared.fingerprint);
+    autoPushAttempt = 0;
+    state.value.autoPushRetryAttempt = 0;
+    state.value.remoteRevision = syncStateStateRevision(result.revision);
+    setMessage(state.value.localDirty
+      ? '云端已确认 revision ' + result.revision + '；推送期间本地又有新修改，将继续推送最新快照。'
+        + reconciliationWarning + mediaRewriteWarning
+      : '工作区与媒体已自动同步到云端（revision ' + result.revision + '）。'
+        + reconciliationWarning + mediaRewriteWarning);
+  } catch (cause) {
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    const retryable = isRetryableSyncError(cause);
+    if (retryable && state.value.autoSyncEnabled && !state.value.remoteChanged
+      && !state.value.externalChange && !state.value.passwordRecovery) {
+      const delay = getSyncRetryDelay(
+        autoPushAttempt,
+        Math.random(),
+        WORKSPACE_AUTO_PUSH_RETRY_BASE_MS,
+        WORKSPACE_AUTO_PUSH_RETRY_MAX_MS,
+      );
+      autoPushAttempt += 1;
+      state.value.autoPushRetryAttempt = autoPushAttempt;
+      setMessage('本机数据已保留，云端暂时不可用；' + Math.ceil(delay / 1000)
+        + ' 秒后自动重试。' + ((cause as Error).message || ''));
+      scheduleAutomaticPush(delay, expectedGeneration);
+    } else {
+      disableAutomaticSync();
+      setMessage('自动同步已暂停，未覆盖云端或丢弃本地数据。请检查问题后重新读取云端版本；'
+        + ((cause as Error).message || ''));
+    }
+  } finally {
+    if (autoPushSnapshot && autoPushSnapshot.expectedRevision === expectedRevision
+      && autoPushSnapshot.fingerprint === prepared?.fingerprint) {
+      autoPushSnapshot = null;
+    }
+    autoPushInFlight = false;
+    state.value.autoPushInFlight = false;
+    if (expectedGeneration === generation && activeUserId === expectedUserId
+      && state.value.autoSyncEnabled && !state.value.remoteChanged
+      && !state.value.externalChange && !state.value.passwordRecovery
+      && (autoPushRequested || state.value.localDirty)) {
+      scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS, expectedGeneration);
+    }
+  }
+}
+
+function syncStateStateRevision(fallback: number): number {
+  return latestRevision ?? fallback;
+}
+
 function onWorkspaceFingerprintChanged(nextFingerprint: string, previousFingerprint: string) {
   if (!store || !store.initialized || !previousFingerprint || nextFingerprint === previousFingerprint) return;
   localFingerprint = nextFingerprint;
   if (acknowledgedFingerprint && acknowledgedFingerprint === nextFingerprint) {
     state.value.localDirty = false;
-    setMessage('本地工作区与最近确认的云端快照一致。');
+    setMessage(state.value.autoSyncEnabled
+      ? '本地工作区与最近确认的云端快照一致。'
+      : '本地工作区与已确认的云端版本一致。');
   } else {
     state.value.localDirty = true;
-    setMessage('本地工作区已保存；云端推送仍需在设置页明确确认。');
+    setMessage(state.value.autoSyncEnabled
+      ? '本机已保存，正在等待自动上传…'
+      : '本机已保存；首次迁移或版本冲突仍需在设置页明确确认。');
+    if (state.value.autoSyncEnabled) scheduleAutomaticPush();
   }
   broadcastLocalChange(nextFingerprint);
 }
@@ -181,6 +410,7 @@ function scheduleReconnect(expectedGeneration: number) {
 function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null, updatedAt?: string | null) {
   if (!Number.isFinite(revision) || revision < 0) return;
   if (revision === 0 && latestRevision !== null && latestRevision > 0) {
+    disableAutomaticSync();
     latestRevision = 0;
     state.value.remoteRevision = 0;
     state.value.remoteUpdatedAt = '';
@@ -199,7 +429,19 @@ function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null
     ? workspaceFingerprint(remoteState)
     : '';
   const localNow = currentFingerprint();
+  const inFlight = autoPushSnapshot;
+  if (inFlight && revision === inFlight.expectedRevision + 1
+    && remoteFingerprint && remoteFingerprint === inFlight.fingerprint) {
+    acknowledgedFingerprint = inFlight.fingerprint;
+    state.value.localDirty = Boolean(localNow && localNow !== inFlight.fingerprint);
+    state.value.remoteChanged = false;
+    setMessage(state.value.localDirty
+      ? '云端已确认上一笔自动推送；本机有更新的修改，正在准备下一笔。'
+      : '本机自动推送已通过 Realtime 确认。');
+    return;
+  }
   if (remoteFingerprint && localNow && remoteFingerprint === localNow) {
+    enableAutomaticSync();
     acknowledgedFingerprint = localNow;
     state.value.localDirty = false;
     state.value.remoteChanged = false;
@@ -207,6 +449,7 @@ function handleRemoteSnapshot(revision: number, remoteState?: WorkspaceV5 | null
     return;
   }
 
+  disableAutomaticSync();
   state.value.remoteChanged = true;
   state.value.localDirty = state.value.localDirty || Boolean(localNow && acknowledgedFingerprint && localNow !== acknowledgedFingerprint);
   setMessage(state.value.localDirty
@@ -267,7 +510,10 @@ async function establishRealtime(expectedGeneration: number) {
           state.value.retryAttempt = 0;
           clearReconnectTimer();
           state.value.connection = 'connected';
-          setMessage('云端变更监听已连接；本地保存与云端覆盖仍受版本校验保护。');
+          setMessage(state.value.autoSyncEnabled
+            ? '云端监听已恢复；本机未推送的修改将通过 revision CAS 自动重试。'
+            : '云端变更监听已连接；首次迁移和版本冲突仍受人工确认保护。');
+          if (state.value.autoSyncEnabled && state.value.localDirty) scheduleAutomaticPush(0, expectedGeneration);
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           scheduleReconnect(expectedGeneration);
         }
@@ -298,6 +544,9 @@ async function connectUser(userId: string, expectedGeneration: number) {
     await closeRemoteSubscription();
     clearRuntimeTimers();
     activeUserId = userId;
+    disableAutomaticSync();
+    autoPushAttempt = 0;
+    state.value.autoPushRetryAttempt = 0;
     latestRevision = null;
     acknowledgedFingerprint = '';
     retryAttempt = 0;
@@ -333,6 +582,7 @@ async function connectUser(userId: string, expectedGeneration: number) {
       return;
     }
     latestRevision = meta?.revision ?? 0;
+    disableAutomaticSync();
     state.value.remoteRevision = latestRevision;
     state.value.remoteUpdatedAt = meta?.updated_at || '';
     state.value.remoteChanged = false;
@@ -390,6 +640,7 @@ async function runCoordinatorRefresh(expectedGeneration: number): Promise<void> 
     }
     if (expectedGeneration !== generation) return;
     if (!user) {
+      disableAutomaticSync();
       await closeRemoteSubscription();
       clearRuntimeTimers();
       activeUserId = '';
@@ -520,6 +771,10 @@ export function stopWorkspaceSyncCoordinator() {
     localDirty: false,
     externalChange: false,
     passwordRecovery: false,
+    autoSyncEnabled: false,
+    autoPushInFlight: false,
+    autoPushRetryAttempt: 0,
+    autoPushRetryInMs: 0,
     retryAttempt: 0,
     retryInMs: 0,
     lastCheckedAt: '',
@@ -543,12 +798,21 @@ export function markRemoteRevisionReviewed(revision: number, updatedAt: string |
     state.value.remoteChanged = true;
   }
   state.value.lastCheckedAt = new Date().toISOString();
+  if (!newerAlreadyObserved && revision > 0 && acknowledgedFingerprint
+    && currentFingerprint() === acknowledgedFingerprint) {
+    enableAutomaticSync();
+  } else if (newerAlreadyObserved) {
+    disableAutomaticSync();
+  }
   setMessage(newerAlreadyObserved
     ? '读取期间又观察到更高的云端 revision。当前读取结果已过期，请重新读取。'
-    : '已读取云端 revision ' + revision + '；推送仍会执行 compare-and-swap 校验。');
+    : (state.value.autoSyncEnabled
+      ? '云端与本机版本一致。后续本机保存会自动上传，并使用 revision compare-and-swap 防止覆盖。'
+      : '已读取云端 revision ' + revision + '；首次迁移与不同版本仍需人工确认。'));
 }
 
 export function markRemoteWorkspaceConflict(revision: number | null, updatedAt: string | null = '') {
+  disableAutomaticSync();
   if (revision === null) {
     latestRevision = 0;
   } else if (Number.isSafeInteger(revision) && revision >= 0
@@ -574,10 +838,12 @@ export function acknowledgeRemoteWorkspace(revision: number, updatedAt: string |
   state.value.externalChange = false;
   state.value.localDirty = Boolean(localFingerprint && localFingerprint !== fingerprint) || newerAlreadyObserved;
   state.value.lastCheckedAt = new Date().toISOString();
+  if (!newerAlreadyObserved) enableAutomaticSync();
+  else disableAutomaticSync();
   setMessage(newerAlreadyObserved
     ? '本机已应用 revision ' + revision + '，但随后又观察到更高的云端版本。请重新读取最新版本。'
     : (state.value.localDirty
-      ? '云端快照已应用，但本地随后仍有新修改，请检查后再推送。'
+      ? '云端快照已应用；随后本机又有新修改，将在安全检查后自动推送。'
       : '云端快照已安全应用；替换前的本地版本已保存到恢复区。'));
 }
 
@@ -592,14 +858,18 @@ export function acknowledgeLocalWorkspacePush(revision: number, updatedAt: strin
   state.value.externalChange = false;
   state.value.localDirty = Boolean(localFingerprint && localFingerprint !== pushedFingerprint) || newerAlreadyObserved;
   state.value.lastCheckedAt = new Date().toISOString();
+  if (!newerAlreadyObserved) enableAutomaticSync();
+  else disableAutomaticSync();
   setMessage(newerAlreadyObserved
     ? '本次推送已确认，但随后又观察到更高的云端 revision。请重新读取并比较，不能用旧响应覆盖较新状态。'
     : (state.value.localDirty
-      ? '云端已确认本次快照；推送期间本地又有新修改，仍待下一次人工推送。'
-      : '本地工作区已通过 revision 校验保存到云端。'));
+      ? '云端已确认本次快照；较新的本机修改会继续自动推送。'
+      : '本地工作区已通过 revision 校验保存到云端；后续修改会自动同步。'));
+  if (!newerAlreadyObserved && state.value.localDirty) scheduleAutomaticPush(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS);
 }
 
 export function acknowledgeExternalWorkspaceImport() {
+  disableAutomaticSync();
   localFingerprint = currentFingerprint();
   state.value.externalChange = false;
   state.value.localDirty = Boolean(localFingerprint && localFingerprint !== acknowledgedFingerprint);
