@@ -312,7 +312,7 @@ test('referenced or unresolved media is removed from the grace ledger and cannot
     oldCleanupEntry({ referenced: true, referenceCount: 1 }),
   ], initial.ledger, context, cleanupNow + 60_000);
   assert.equal(reset.entries[0].unreferencedSince, null);
-  assert.equal(JSON.parse(reset.ledger).entries[\`\${OWNER}/old-attachment.pdf\`], undefined);
+  assert.equal(JSON.parse(reset.ledger).entries[OWNER + '/old-attachment.pdf'], undefined);
 
   const pending = reconcileCloudMediaCleanupGraceLedger([
     oldCleanupEntry({ pendingReconciliation: true }),
