@@ -3,7 +3,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 SYNC_CLIENT = (ROOT / 'sync-client.js').read_text(encoding='utf-8')
 SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0'
 MOCK_SDK = r"""window.supabase = {
@@ -23,7 +23,7 @@ MOCK_SDK = r"""window.supabase = {
 };"""
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
     page = browser.new_page()
     page.set_content('<!doctype html><html><head></head><body></body></html>')
     page.evaluate(r"""() => {

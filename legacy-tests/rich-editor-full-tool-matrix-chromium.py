@@ -4,7 +4,7 @@ from pathlib import Path
 import json
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 APP = (ROOT / 'app.js').read_text(encoding='utf-8')
 CSS = (ROOT / 'styles.css').read_text(encoding='utf-8')
 start = APP.index('function sanitizeKnowledgeHtml(')
@@ -124,7 +124,7 @@ MATRIX_JS = r"""
 """
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage'])
+    browser=p.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     page=browser.new_page()
     page.set_content(f'<html><head><style>{CSS}</style></head><body><div id="editor" class="rich-editor-surface" contenteditable="true" style="font-size:16px"><p id="run">Alpha</p></div></body></html>')
     page.add_script_tag(content=SANITIZER+'\nwindow.auditSanitize=sanitizeKnowledgeHtml;')

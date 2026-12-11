@@ -1,101 +1,100 @@
-# 知行台工程回归测试指南
+# 知行台回归测试指南
 
-本目录包含 Node.js 自动化测试和 Playwright/Chromium 浏览器回归脚本。测试按功能场景组织，不按历史版本排列。
+本仓库有两组不同用途的测试，必须区分：
+
+- `legacy-tests/`：V21.2.10 旧版的 Node 与 Chromium 回归，仅用于确认旧数据格式、交互和兼容行为仍可被复现。它们不是 Vue 新应用的端到端测试。
+- `tests/`：Vue 新架构的 Node/Vitest 合同测试，以及 `tests/e2e/` 中的真实浏览器冒烟测试。
 
 ## 环境要求
 
-- Node.js 18 或更高版本；Node 测试使用内置 `node:test`，无需 npm 安装依赖。
-- 浏览器回归需要 Python 3、Playwright 和 Chromium。
-- Supabase 真实账号、Storage 和双设备测试需要配置目标 Supabase 项目；本地自动化测试不会自动连接生产项目。
-
-## Node.js 自动化测试
-
-运行全部 Node 测试：
+- Node.js 22.12 或更高版本（与项目 `package.json` 保持一致）。
+- 浏览器测试使用 Python 3.12 和 Playwright 1.65.3；Chromium 使用 Playwright 自行安装的浏览器版本，不依赖系统预装的 `/usr/bin/chromium`。
+- 本地安装浏览器测试依赖：
 
 ```bash
-node --test tests/*.test.cjs
+python -m pip install playwright==1.65.3
+python -m playwright install chromium
 ```
 
-测试覆盖范围包括：
-
-- 工作区 Schema、旧数据归一化、字段白名单、记账集合关系校验和损坏数据恢复保护。
-- 本地媒体存储、IndexedDB 附件引用、V3→V4 指纹索引迁移、内容去重、附件迁移和删除保护。
-- ZIP 完整备份读写、CRC32、路径安全、归档边界、导出期间并发修改和清单完整性。
-- JSON/ZIP 导入导出、附件引用重映射、恢复基线校验和重复导入。
-- Supabase SQL/RLS/Realtime 契约、revision compare-and-swap、Storage 上传/签名 URL、重试及待清理队列。
-- 编辑器保存、删除回滚、撤销保护、共享附件引用和孤儿回收。
-- 日常记录、资源收藏、记账、筛选、富文本格式及界面交互契约。
-
-## 浏览器回归测试
-
-以下脚本使用 Playwright + Chromium。可按需要单独运行，也可组合执行。
-
-### 备份、导入与附件生命周期
+Linux CI 如需安装系统级浏览器依赖：
 
 ```bash
-python3 tests/phase2-media-backup-chromium.py
-python3 tests/v21.2.0-offline-media-chromium.py
-python3 tests/knowledge-note-attachment-cleanup-chromium.py
+python -m playwright install --with-deps chromium
 ```
 
-覆盖 ZIP 导出/导入、附件二进制及稳定引用、内容去重、导入引用重映射、旧 Data URL 迁移、附件清理和共享引用保护。执行环境若无法提供真实 localhost/HTTPS IndexedDB 持久化，会使用 IndexedDB API 兼容适配器；这类测试不能代替真实浏览器重启后的磁盘留存验收。
+## Vue 新架构测试
 
-### 编辑器、保存与同步竞态
+安装依赖并运行单元、领域与集成合同测试：
 
 ```bash
-python3 tests/bugfix-regressions-chromium.py
-python3 tests/phase1-editor-race-chromium.py
-python3 tests/phase2-sync-sdk-chromium.py
-python3 tests/rich-editor-composition-chromium.py
-python3 tests/rich-editor-full-tool-matrix-chromium.py
+npm ci
+npm test
+npm run build
 ```
 
-覆盖附件上传与编辑保存、保存失败回滚、删除撤销、远端工作区到达时的草稿保护、富文本格式组合、重新打开和二次编辑，以及编辑器工具矩阵。云 SDK 测试额外确认本地模式不发起 Supabase SDK 请求，用户主动配置后才动态加载并完成初始化。
-
-### 资源收藏与记账
+`npm test` 运行 `tests/*.test.mjs` 和 Vitest 测试。Vue 浏览器冒烟测试通过本地生产预览运行，不需要真实 Supabase 账号，也不会连接生产数据：
 
 ```bash
-python3 tests/resource-library-chromium.py
-python3 tests/ledger-module-chromium.py
+VITE_BASE_PATH=/ VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npx vite build --mode e2e --outDir dist-e2e
+npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir dist-e2e
 ```
 
-资源收藏测试覆盖详情、外链、编辑、删除、标签筛选和保存失败回滚。记账测试覆盖数据迁移、记账人/类别/事项管理、收入支出录入、统计、筛选、历史引用保护和本地持久化。
-
-### 响应式布局
+在另一个终端运行：
 
 ```bash
-python3 tests/ui-layout-chromium.py
+python tests/e2e/vue-workspace-smoke.py
 ```
 
-覆盖桌面和窄屏布局、移动端导航、记账页列布局、设置区折叠、知识库空状态及横向溢出。
+当前 Vue 浏览器测试先覆盖日常记录的创建、编辑、删除撤销，以及刷新后的 IndexedDB 持久化。后续会按功能矩阵逐步增加记账、资源收藏、知识库编辑器、JSON/ZIP 导入导出和异常恢复测试。
 
-### 阶段三渲染与后台任务
+## 旧版 V21.2.10 Node 回归
 
 ```bash
-python3 tests/phase3-performance-chromium.py
+npm run test:legacy
 ```
 
-验证弹窗开关不重建背景页面 DOM、页面导航及记录日历选中日期仍按原逻辑刷新，并在真实 Chromium Worker 中执行 ZIP CRC32 生成/校验。浏览器运行环境如果限制 HTTP/file 导航，测试会将已交付的 Worker 源码封装为 Blob URL 执行；这可以验证 Worker 算法和消息/二进制传递，但不替代部署后对静态 Worker URL 与缓存头的检查。
+该命令运行 `legacy-tests/*.test.cjs`，不包含 Python/Chromium 测试。
 
-## 单项 Node 测试入口
+## 旧版 V21.2.10 Chromium 回归
 
-需要定位问题时，可仅运行相关测试文件，例如：
+旧版源文件已迁移至 `public/legacy/`。浏览器脚本统一从该目录读取旧版 HTML、CSS 和 JavaScript，运行时不访问生产 Supabase。
+
+可运行全部旧版浏览器测试：
 
 ```bash
-node --test tests/backup-archive.test.cjs tests/backup-concurrency.test.cjs
-node --test tests/media-store.test.cjs tests/phase2-media-backup.test.cjs
-node --test tests/knowledge-note-media-cleanup.test.cjs tests/delete-undo-recovery.test.cjs
-node --test tests/supabase-contract.test.cjs tests/sync-retry.test.cjs
+for test in legacy-tests/*-chromium.py; do
+  python "$test"
+done
 ```
 
-## 验收边界
+也可以单独运行：
 
-Node 测试和 Chromium 回归主要验证代码逻辑、浏览器交互及 IndexedDB API 调用链，不等同于生产环境端到端验收。部署后仍应在目标 Supabase 项目验证：
+```bash
+python legacy-tests/bugfix-regressions-chromium.py
+python legacy-tests/knowledge-note-attachment-cleanup-chromium.py
+python legacy-tests/ledger-module-chromium.py
+python legacy-tests/phase1-editor-race-chromium.py
+python legacy-tests/phase2-media-backup-chromium.py
+python legacy-tests/phase2-sync-sdk-chromium.py
+python legacy-tests/phase3-performance-chromium.py
+python legacy-tests/resource-library-chromium.py
+python legacy-tests/rich-editor-composition-chromium.py
+python legacy-tests/rich-editor-full-tool-matrix-chromium.py
+python legacy-tests/ui-layout-chromium.py
+python legacy-tests/v21.2.0-offline-media-chromium.py
+```
 
-1. 不同账号之间的工作区和 Storage RLS 隔离。
-2. 新附件实际上传、重复导入复用、附件删除及 Storage 用量刷新。
-3. 两台设备同时修改时的 revision 冲突处理。
-4. 网络中断、重新登录和待清理队列恢复。
-5. 在真实 localhost/HTTPS 源下关闭并重启浏览器后的 IndexedDB 附件留存。
+这些脚本只对旧版 V21.2.10 做回归，不可以用来证明 Vue 新应用功能已经完成迁移。
 
-RLS 手工检查 SQL 位于 `supabase/tests/workspace-rls-smoke-test.sql`。
+## 真实环境验收边界
+
+自动化测试主要验证本地逻辑、浏览器交互和兼容契约；它们不等同于生产环境端到端验收。生产发布前仍需使用专用测试账号和随机测试数据验证：
+
+1. 不同 Auth 用户之间的工作区和私有 Storage 隔离。
+2. 新附件上传、重复导入复用、下载、删除和用量刷新。
+3. 两台设备同时编辑时的 revision CAS 冲突处理。
+4. 网络中断、恢复、登录过期和待核验媒体队列恢复。
+5. 真实 HTTPS 源下关闭并重启浏览器后的 IndexedDB 附件持久化。
+6. 使用 disposable 测试用户执行云端媒体盘点和人工清理。
+
+测试 SQL 位于 `supabase/tests/workspace-rls-smoke-test.sql`。未经完整扫描和版本/身份核对，不得对生产 Storage 执行清理。

@@ -36,10 +36,32 @@ jobs:
         run: npm run typecheck
       - name: Unit and regression tests
         run: npm test
-      - name: Legacy V21.2.10 regression tests
+      - name: Legacy V21.2.10 Node regression tests
         run: npm run test:legacy
       - name: Production build
         run: npm run build
+      - name: Setup Python for browser tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright Chromium
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.65.3
+          python -m playwright install --with-deps chromium
+      - name: Legacy V21.2.10 Chromium regressions
+        run: |
+          for test in legacy-tests/*-chromium.py; do
+            echo "Running $test"
+            python "$test"
+          done
+      - name: Build Vue E2E bundle without Supabase credentials
+        run: VITE_BASE_PATH=/ VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npx vite build --mode e2e --outDir dist-e2e
+      - name: Start Vue E2E preview
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir dist-e2e > /tmp/zhixing-vue-preview.log 2>&1 &
+          echo $! > /tmp/zhixing-vue-preview.pid
+      - name: Vue workspace browser smoke
+        run: python tests/e2e/vue-workspace-smoke.py
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
