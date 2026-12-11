@@ -130,6 +130,9 @@ test('auto push uses debounce, bounded retry and pauses for edits, conflicts and
   assert.match(autoRun, /isRetryableSyncError\(cause\)/);
   assert.match(autoRun, /markRemoteWorkspaceConflict/);
   assert.match(autoRun, /latestRevision !== expectedRevision/);
+  assert.match(autoRun, /durableRowAfterMedia\.fingerprint !== originalFingerprint/);
+  assert.match(autoRun, /durableRowBeforeCas\.fingerprint !== originalFingerprint/);
+  assert.ok(autoRun.indexOf('await getWorkspaceRow()') > autoRun.indexOf('prepareWorkspaceMediaForCloud(snapshot'));
   assert.match(autoRun, /disableAutomaticSync/);
 });
 
