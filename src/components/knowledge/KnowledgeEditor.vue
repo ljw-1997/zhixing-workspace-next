@@ -132,6 +132,32 @@ function setAlignment(value: string) {
     chain.updateAttributes(target, { textAlign: value }).run();
   });
 }
+function toggleList(kind: 'bulletList' | 'orderedList') {
+  run(() => {
+    const current = editor.value;
+    if (!current) return;
+    const wasActive = current.isActive(kind);
+    const source = current.isActive('bulletList')
+      ? 'bulletList'
+      : current.isActive('orderedList')
+        ? 'orderedList'
+        : current.isActive('heading')
+          ? 'heading'
+          : 'paragraph';
+    const alignment = current.getAttributes(source).textAlign
+      || current.getAttributes('listItem').textAlign
+      || current.getAttributes('paragraph').textAlign;
+    if (kind === 'bulletList') current.chain().focus().toggleBulletList().run();
+    else current.chain().focus().toggleOrderedList().run();
+    if (!wasActive && alignment && current.isActive(kind)) {
+      current.chain().focus()
+        .updateAttributes(kind, { textAlign: alignment })
+        .updateAttributes('listItem', { textAlign: alignment })
+        .updateAttributes('paragraph', { textAlign: alignment })
+        .run();
+    }
+  });
+}
 function changeIndent(delta: number) {
   run(() => {
     const current = editor.value;
@@ -330,8 +356,8 @@ onBeforeUnmount(() => {
         <button type="button" aria-label="两端对齐" title="两端对齐" @mousedown.prevent @click="setAlignment('justify')">☷</button>
         <button type="button" aria-label="减少缩进" title="减少缩进" @mousedown.prevent @click="changeIndent(-1)">⇤−</button>
         <button type="button" aria-label="增加缩进" title="增加缩进" @mousedown.prevent @click="changeIndent(1)">⇥+</button>
-        <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleBulletList().run())">• 列表</button>
-        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="run(() => editor?.chain().focus().toggleOrderedList().run())">1. 列表</button>
+        <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="toggleList('bulletList')">• 列表</button>
+        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="toggleList('orderedList')"">1. 列表</button>
         <button type="button" :class="{ active: toolbarPressed('link') }" aria-label="插入链接" title="插入链接" @mousedown.prevent @click="insertLink">链</button>
         <button type="button" aria-label="插入表格" title="插入 3×3 表格" @mousedown.prevent @click="insertTable">▦ 表格</button>
         <button type="button" aria-label="插入分隔线" title="插入分隔线" @mousedown.prevent @click="run(() => editor?.chain().focus().setHorizontalRule().run())">―</button>
