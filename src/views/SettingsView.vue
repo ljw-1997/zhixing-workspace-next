@@ -194,6 +194,7 @@ async function refreshAuth() {
 
 watch(() => user.value?.id, (ownerId) => {
   capacityRequestEpoch += 1;
+  capacityBusy.value = false;
   capacityUsage.value = null;
   capacityError.value = '';
   if (capacityTimer !== null) window.clearInterval(capacityTimer);
