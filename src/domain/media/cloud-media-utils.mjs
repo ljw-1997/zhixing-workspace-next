@@ -115,6 +115,10 @@ export function isEligibleCloudMediaCleanupCandidate(entry) {
   if (entry.reviewAsUnused !== true || entry.referenced !== false || Number(entry.referenceCount) !== 0) return false;
   if (typeof entry.pendingCleanup !== 'boolean' || entry.pendingReconciliation !== false) return false;
   if (!Number.isSafeInteger(Number(entry.size)) || Number(entry.size) < 0) return false;
+  // Timestamps remain mandatory metadata for exact cross-scan identity checks;
+  // their age is deliberately not used as an eligibility condition.
+  if (!Number.isFinite(Date.parse(String(entry.createdAt || '')))
+    || !Number.isFinite(Date.parse(String(entry.updatedAt || '')))) return false;
   return true;
 }
 
