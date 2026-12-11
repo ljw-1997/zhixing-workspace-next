@@ -104,6 +104,12 @@ watch(() => route.query.noteId, (value) => {
   void router.replace({ name: 'knowledge' });
 }, { immediate: true });
 
+watch(() => route.query.create, (value) => {
+  if (value !== '1') return;
+  openCreate();
+  void router.replace({ name: 'knowledge' });
+}, { immediate: true });
+
 function openEdit(note: KnowledgeNote) {
   selectedId.value = note.id;
   expectedNote.value = JSON.parse(JSON.stringify(note)) as KnowledgeNote;
