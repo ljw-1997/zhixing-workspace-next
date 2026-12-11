@@ -14,6 +14,11 @@ const profileInitial = computed(() => String(store.workspace.profileName || '我
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const pageTitle = computed(() => String(route.meta.title || '知行台'));
 
+watch(() => syncState.value.passwordRecovery, (recovery) => {
+  if (recovery && route.name !== 'settings') void router.replace({ name: 'settings' });
+});
+
+
 watch(() => route.query.q, (value) => {
   searchText.value = typeof value === 'string' ? value : '';
 }, { immediate: true });
