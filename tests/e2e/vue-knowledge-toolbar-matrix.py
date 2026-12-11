@@ -68,13 +68,13 @@ def main() -> None:
         )
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
         context.add_init_script(
-            """() => {
+            """(() => {
               window.__zhixingPromptQueue = [];
               window.prompt = (_message, defaultValue) => {
                 const queue = window.__zhixingPromptQueue || [];
                 return queue.length ? queue.shift() : (defaultValue ?? "");
               };
-            }"""
+            })();"""
         )
         page = context.new_page()
         page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -269,28 +269,6 @@ def main() -> None:
             expect(editor.locator("hr")).to_have_count(1)
             completed.append("insertHorizontalRule")
 
-            # Image and ordinary file insertion use the existing IndexedDB media adapter.
-            reset_selection(editor, "本地媒体")
-            editor.press("Control+End")
-            image_input = dialog.locator('input[type="file"]').nth(0)
-            image_input.set_input_files({
-                "name": "e2e-toolbar-image.png",
-                "mimeType": "image/png",
-                "buffer": tiny_png(),
-            })
-            expect(dialog.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
-            completed.append("insertImage")
-
-            attachment_bytes = b"Vue editor toolbar matrix attachment\n"
-            attachment_input = dialog.locator('input[type="file"]').nth(1)
-            attachment_input.set_input_files({
-                "name": "e2e-toolbar-attachment.txt",
-                "mimeType": "text/plain",
-                "buffer": attachment_bytes,
-            })
-            expect(dialog.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
-            completed.append("insertAttachment")
-
             # Undo/redo must reverse and reapply a real editor transaction.
             reset_selection(editor)
             dialog.get_by_role("button", name="加粗").click()
@@ -331,16 +309,34 @@ def main() -> None:
             dialog.get_by_role("button", name="加粗").click()
             expect(editor.locator("ol li strong")).to_contain_text("Alpha")
 
-            # Save, reload and reopen a composed note to verify HTML persistence.
+            # Save, reload and reopen a composed note to verify HTML and media persistence.
             reset_selection(editor, "Persisted Alpha")
             dialog.get_by_role("button", name="加粗").click()
             dialog.get_by_role("button", name="斜体").click()
             editor.press("Control+End")
-            page.evaluate(
-                "() => { window.__zhixingPromptQueue = ['https://example.test/persisted']; }"
-            )
-            # The link operation is already exercised above; keep this persisted sample
-            # focused on rich-text marks plus media references.
+
+            # Image and ordinary file insertion use the existing IndexedDB media adapter.
+            reset_selection(editor, "本地媒体")
+            editor.press("Control+End")
+            image_input = dialog.locator('input[type="file"]').nth(0)
+            image_input.set_input_files({
+                "name": "e2e-toolbar-image.png",
+                "mimeType": "image/png",
+                "buffer": tiny_png(),
+            })
+            expect(dialog.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
+            completed.append("insertImage")
+
+            attachment_bytes = b"Vue editor toolbar matrix attachment\n"
+            attachment_input = dialog.locator('input[type="file"]').nth(1)
+            attachment_input.set_input_files({
+                "name": "e2e-toolbar-attachment.txt",
+                "mimeType": "text/plain",
+                "buffer": attachment_bytes,
+            })
+            expect(dialog.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
+            completed.append("insertAttachment")
+
             dialog.get_by_role("button", name="保存知识卡片").click()
             card = page.locator(".knowledge-card").filter(has_text=title)
             expect(card).to_be_visible(timeout=10000)
