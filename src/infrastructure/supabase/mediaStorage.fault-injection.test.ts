@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Blob as NodeBlob } from 'node:buffer';
 
 const { getSupabaseClientMock } = vi.hoisted(() => ({
   getSupabaseClientMock: vi.fn(),
@@ -43,7 +44,12 @@ function sourceBlob(bytes = [1, 2, 3, 4]) {
 
 describe('private media Storage fault injection', () => {
   beforeEach(() => {
+    vi.stubGlobal('Blob', NodeBlob);
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('uses a stable object path and never enables Storage upsert', async () => {
