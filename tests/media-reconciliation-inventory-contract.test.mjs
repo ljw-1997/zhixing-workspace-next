@@ -23,8 +23,9 @@ test('cloud inventory reads owner-scoped Vue media reconciliation queue entries'
 test('an unreadable or malformed Vue queue makes the entire reference scan incomplete', () => {
   assert.match(inventory, /新版媒体待核验队列无法完整读取/);
   assert.match(inventory, /reconciliationQueueReadable = false/);
-  assert.match(inventory, /let scanComplete = issues\\.length === 0/);
+  assert.match(inventory, /let scanComplete = issues\.length === 0/);
   assert.match(inventory, /pendingReconciliationEntries: reconciliationQueueReadable \?/);
+  assert.match(inventory, /scanComplete = false/);
 });
 
 test('inventory UI distinguishes legacy GC queue from Vue reconciliation queue', () => {
