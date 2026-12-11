@@ -47,7 +47,7 @@ test('cleanup verifies object absence after the Storage delete request', async (
 });
 
 
-test('legacy pending-GC intents use the same manual grace and double-scan pipeline', async () => {
+test('legacy pending-GC intents use the same manual double-scan pipeline', async () => {
   const [service, component] = await Promise.all([
     read('../src/services/cloudMediaRepository.ts'),
     read('../src/components/settings/CloudMediaInventory.vue'),
@@ -55,8 +55,7 @@ test('legacy pending-GC intents use the same manual grace and double-scan pipeli
   assert.match(service, /removeVerifiedLegacyCleanupQueuePaths/);
   assert.match(service, /if \(verificationComplete && deleted\.length\)/);
   assert.match(service, /deleted\.map\(\(candidate\) => candidate\.path\)/);
-  assert.match(component, /旧版待清理队列只作为清理意图/);
-  assert.match(component, /旧队列没有可信入队时间/);
+  assert.match(component, /旧版待清理队列也不会被直接执行/);
   assert.match(component, /已从旧版待清理队列移除/);
 });
 
@@ -72,29 +71,18 @@ test('legacy queue paths are pruned only after the final Storage absence verific
 });
 
 
-test('cleanup requires a separate 24-hour unreferenced observation under one verified workspace baseline', async () => {
-  const [service, utility] = await Promise.all([
+test('cleanup has no elapsed-time retention or local grace ledger requirement', async () => {
+  const [service, utility, component] = await Promise.all([
     read('../src/services/cloudMediaRepository.ts'),
     read('../src/domain/media/cloud-media-utils.mjs'),
+    read('../src/components/settings/CloudMediaInventory.vue'),
   ]);
-  assert.match(service, /CLEANUP_GRACE_LEDGER_PREFIX/);
-  assert.match(service, /reconcileCloudMediaCleanupGraceLedger\(/);
-  assert.match(service, /remoteRevision, localFingerprint, remoteFingerprint/);
-  assert.match(service, /window\.localStorage\.setItem\(graceKey, grace\.ledger\)/);
-  assert.match(service, /reviewAsUnused: false,[\s\S]*?unreferencedSince: null/);
-  assert.match(utility, /unreferencedSince > currentTime - grace/);
-  assert.match(utility, /remoteRevision/);
-  assert.match(utility, /pendingCleanup: entry\.pendingCleanup/);
-  assert.match(utility, /entry\.pendingReconciliation === false/);
-});
-
-test('cleanup grace ledger restarts whenever workspace baseline, queue intent, or object metadata changes', async () => {
-  const utility = await read('../src/domain/media/cloud-media-utils.mjs');
-  assert.match(utility, /previousContext\.remoteRevision/);
-  assert.match(utility, /previousContext\.localFingerprint/);
-  assert.match(utility, /previousContext\.remoteFingerprint/);
-  assert.match(utility, /prior\.updatedAt === updatedAt/);
-  assert.match(utility, /prior\.pendingCleanup === entry\.pendingCleanup/);
+  assert.doesNotMatch(service, /CLEANUP_GRACE_LEDGER_PREFIX|reconcileCloudMediaCleanupGraceLedger/);
+  assert.doesNotMatch(utility, /CLOUD_MEDIA_CLEANUP_GRACE_MS|reconcileCloudMediaCleanupGraceLedger|Date\\.parse/);
+  assert.doesNotMatch(component, /24 小时|观察期|保护期/);
+  assert.match(service, /localFingerprint && localFingerprint === remoteFingerprint/);
+  assert.match(utility, /entry\\.pendingReconciliation === false/);
+  assert.match(utility, /entry\\.reviewAsUnused !== true/);
 });
 
 test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
@@ -113,5 +101,5 @@ test('the UI only starts manual cleanup after explicit confirmation and never sc
   assert.match(component, /cleanupBatch/);
   assert.doesNotMatch(component, /setInterval\([^)]*cleanupCloudMedia/);
   assert.doesNotMatch(component, /onMounted\([^)]*cleanupCloudMedia/);
-  assert.match(component, /24 小时/);
+  assert.doesNotMatch(component, /24 小时|观察期|保护期/);
 });
