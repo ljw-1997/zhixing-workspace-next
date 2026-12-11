@@ -58,7 +58,7 @@ jobs:
         run: VITE_BASE_PATH=/ VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npx vite build --mode e2e --outDir dist-e2e
       - name: Start Vue E2E preview
         run: |
-          npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir dist-e2e > /tmp/zhixing-vue-preview.log 2>&1 &
+          VITE_BASE_PATH=/ VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npx vite preview --mode e2e --base / --host 127.0.0.1 --port 4173 --strictPort --outDir dist-e2e > /tmp/zhixing-vue-preview.log 2>&1 &
           echo $! > /tmp/zhixing-vue-preview.pid
       - name: Vue workspace browser smoke
         run: python tests/e2e/vue-workspace-smoke.py
