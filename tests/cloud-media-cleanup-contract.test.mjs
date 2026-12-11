@@ -46,6 +46,31 @@ test('cleanup verifies object absence after the Storage delete request', async (
   assert.match(cleanup, /remainingCandidateObjects/);
 });
 
+
+test('legacy pending-GC intents use the same manual grace and double-scan pipeline', async () => {
+  const [service, component] = await Promise.all([
+    read('../src/services/cloudMediaRepository.ts'),
+    read('../src/components/settings/CloudMediaInventory.vue'),
+  ]);
+  assert.match(service, /removeVerifiedLegacyCleanupQueuePaths/);
+  assert.match(service, /if \(verificationComplete && deleted\.length\)/);
+  assert.match(service, /deleted\.map\(\(candidate\) => candidate\.path\)/);
+  assert.match(component, /旧版待清理队列只作为清理意图/);
+  assert.match(component, /新版完整扫描确认无引用/);
+  assert.match(component, /已从旧版待清理队列移除/);
+});
+
+test('legacy queue paths are pruned only after the final Storage absence verification', async () => {
+  const service = await read('../src/services/cloudMediaRepository.ts');
+  const cleanup = service.slice(service.indexOf('export async function cleanupCloudMediaCandidates('));
+  const finalScan = cleanup.indexOf('const verification = await inspectCloudMediaRepository()');
+  const deletedSet = cleanup.indexOf('const deleted = verificationComplete');
+  const queuePrune = cleanup.indexOf('removeVerifiedLegacyCleanupQueuePaths(');
+  assert.ok(finalScan >= 0 && deletedSet > finalScan && queuePrune > deletedSet);
+  assert.match(cleanup.slice(queuePrune), /deleted\.map\(\(candidate\) => candidate\.path\)/);
+  assert.match(cleanup.slice(queuePrune), /legacyQueueWarning/);
+});
+
 test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
   const service = await read('../src/services/cloudMediaRepository.ts');
   assert.match(service, /if \(!report\.scanComplete\)/);
