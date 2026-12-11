@@ -98,14 +98,32 @@ def main() -> None:
             persisted_row = page.locator(".records-day-item").filter(has_text=edited_title)
             expect(persisted_row).to_be_visible(timeout=10000)
 
+            # Start a fresh delete window after the undo/persistence scenario.
+            page.once("dialog", lambda dialog: dialog.accept())
+            persisted_row.get_by_role("button", name="删除记录").click()
+            expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
+            undo_panel = page.locator(".records-undo-toast")
+            expect(undo_panel).to_be_visible()
+
+            # Cancelling immediate finalization must preserve the undo snapshot.
             page.once("dialog", lambda dialog: dialog.dismiss())
-            page.get_by_role("button", name="立即永久删除").click()
-            expect(persisted_row).to_be_visible()
+            undo_panel.get_by_role("button", name="立即永久删除").click()
+            expect(page.locator(".records-undo-toast")).to_be_visible()
+            expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
+
+            # Verify the still-live undo snapshot can still restore the deleted row.
+            page.locator(".records-undo-toast").get_by_role("button", name="撤销").click()
+            restored_row = page.locator(".records-day-item").filter(has_text=edited_title)
+            expect(restored_row).to_be_visible(timeout=10000)
+
+            # Delete once more, this time confirm finalization.
+            page.once("dialog", lambda dialog: dialog.accept())
+            restored_row.get_by_role("button", name="删除记录").click()
+            expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
             expect(page.locator(".records-undo-toast")).to_be_visible()
 
             page.once("dialog", lambda dialog: dialog.accept())
-            page.get_by_role("button", name="立即永久删除").click()
-            expect(persisted_row).to_have_count(0)
+            page.locator(".records-undo-toast").get_by_role("button", name="立即永久删除").click()
             expect(page.locator(".records-undo-toast")).to_have_count(0)
             page.reload(wait_until="networkidle")
             expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
