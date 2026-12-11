@@ -38,11 +38,13 @@ test('recovery and login UI avoids revealing whether an email address exists', a
 });
 
 test('project usage is fetched through an authenticated Edge Function, never with a browser secret', async () => {
-  const [service, edge, setup, settings] = await Promise.all([
+  const [service, edge, setup, settings, sql, config] = await Promise.all([
     read('../src/services/supabaseWorkspaceService.ts'),
     read('../supabase/functions/usage-monitor/index.ts'),
     read('../supabase/USAGE-MONITOR-SETUP.md'),
     read('../src/views/SettingsView.vue'),
+    read('../supabase/sql/usage-monitor.sql'),
+    read('../supabase/config.toml'),
   ]);
   assert.match(service, /client\.functions\.invoke\('usage-monitor'/);
   assert.match(edge, /withSupabase\([\s\S]*auth: \"user\"/);
@@ -51,4 +53,11 @@ test('project usage is fetched through an authenticated Edge Function, never wit
   assert.match(setup, /USAGE_MONITOR_ALLOWED_USER_IDS/);
   assert.match(settings, /capacityUsage\.database_bytes/);
   assert.doesNotMatch(service, /service_role|sb_secret_/);
+  assert.match(sql, /SECURITY INVOKER/);
+  assert.match(sql, /SET search_path = ''/);
+  assert.match(sql, /pg_database_size\(pg_catalog\.current_database\(\)\)/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.get_project_usage\(\) FROM PUBLIC/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.get_project_usage\(\) FROM anon, authenticated/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.get_project_usage\(\) TO service_role/);
+  assert.match(config, /\[functions\.usage-monitor\]\s*verify_jwt = true/);
 });
