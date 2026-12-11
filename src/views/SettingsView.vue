@@ -463,6 +463,122 @@ async function pullRemote() {
   }
 }
 
+async function overwriteRemoteWithLocal() {
+  if (!syncState.value.remoteChanged) {
+    error.value = '当前没有待处理的云端版本冲突。请先读取云端版本。';
+    return;
+  }
+  if (store.legacyUpdateAvailable || store.recoveryRequired || syncState.value.externalChange) {
+    error.value = '检测到跨标签页更新或本地恢复保护。请先导入并核对最新快照，不能覆盖云端。';
+    return;
+  }
+  if (hasActiveWorkspaceDraft()) {
+    error.value = '检测到尚未提交的编辑草稿。请先保存或取消草稿，再覆盖云端。';
+    return;
+  }
+  if (remoteRevision.value === null || remoteRevision.value < 1) {
+    error.value = '请先重新读取云端版本，确认有效 revision 后再决定覆盖方向。';
+    return;
+  }
+
+  const expectedRevision = remoteRevision.value;
+  if (!window.confirm(
+    `确定用当前本机工作区覆盖云端 revision ${expectedRevision}？其他设备尚未同步的更改可能丢失。系统会重新核对云端 revision，并使用 compare-and-swap 防止覆盖更新版本。建议先导出完整 ZIP 备份。`,
+  )) return;
+  if (!beginManualWorkspaceSync()) {
+    error.value = '自动推送正在进行，请等待当前提交完成后再执行冲突处理。';
+    return;
+  }
+
+  clearMessages();
+  busy.value = true;
+  try {
+    // Re-read both the full row and its metadata after explicit user approval.
+    // A revision mismatch means the version the user reviewed is already stale.
+    const [remote, latestMeta] = await Promise.all([
+      fetchRemoteWorkspace(),
+      fetchRemoteWorkspaceRevision(),
+    ]);
+    const fetchedRevision = remote?.revision ?? 0;
+    const confirmedRevision = latestMeta?.revision ?? 0;
+    if (!latestMeta || fetchedRevision !== confirmedRevision || confirmedRevision !== expectedRevision) {
+      remoteRevision.value = confirmedRevision;
+      remoteUpdatedAt.value = latestMeta?.updated_at || remote?.updated_at || '';
+      markRemoteWorkspaceConflict(confirmedRevision, remoteUpdatedAt.value);
+      throw new Error('用户确认后云端 revision 又发生变化。本次没有覆盖云端，请重新读取最新版本并再次选择覆盖方向。');
+    }
+    if (!remote) throw new Error('云端工作区已不存在，本次覆盖已停止。请重新读取云端状态。');
+
+    const snapshot = structuredClone(store.workspace);
+    const originalFingerprint = workspaceFingerprint(snapshot);
+    const durableBeforePrepare = await getWorkspaceRow();
+    if (!durableBeforePrepare || durableBeforePrepare.fingerprint !== originalFingerprint) {
+      throw new Error('本机持久化工作区与当前页面内容不一致。为避免上传旧快照，本次覆盖已取消，请刷新并核对数据。');
+    }
+
+    const prepared = await prepareWorkspaceMediaForCloud(snapshot, (progress) => {
+      notice.value = progress.message;
+    });
+    if (workspaceFingerprint(store.workspace) !== originalFingerprint) {
+      throw new Error('准备附件期间本机工作区发生了变化。本次云端覆盖已取消，已准备的附件会保留供后续核验。');
+    }
+    const durableBeforeCas = await getWorkspaceRow();
+    if (!durableBeforeCas || durableBeforeCas.fingerprint !== originalFingerprint) {
+      throw new Error('提交前发现本机 IndexedDB 工作区已被其他标签页更新。本次云端覆盖已取消。');
+    }
+    if (syncState.value.externalChange || store.legacyUpdateAvailable || store.recoveryRequired) {
+      throw new Error('提交前检测到本机外部更新或恢复保护。本次云端覆盖已取消。');
+    }
+    const finalMeta = await fetchRemoteWorkspaceRevision();
+    if (!finalMeta || finalMeta.revision !== expectedRevision) {
+      remoteRevision.value = finalMeta?.revision ?? null;
+      remoteUpdatedAt.value = finalMeta?.updated_at || '';
+      markRemoteWorkspaceConflict(finalMeta?.revision ?? null, remoteUpdatedAt.value);
+      throw new Error('附件准备期间云端 revision 已变化。本次未覆盖云端，请重新读取并比较。');
+    }
+
+    const result = await pushWorkspaceWithRetry(prepared.state, expectedRevision);
+    if (result.status === 'conflict') {
+      remoteRevision.value = result.current?.revision ?? null;
+      remoteUpdatedAt.value = result.current?.updated_at || '';
+      markRemoteWorkspaceConflict(result.current?.revision ?? null, result.current?.updated_at || '');
+      notice.value = '最终 compare-and-swap 检测到更新的云端版本，本次覆盖被拒绝。请重新读取后再次比较。';
+      return;
+    }
+
+    let reconciliationWarning = '';
+    try { await acknowledgePreparedWorkspaceMedia(prepared); }
+    catch (cause) {
+      reconciliationWarning = ' 云端已确认，但本地待核验附件队列尚未清理；附件已保留，可在媒体资产盘点中复核。'
+        + ((cause as Error).message || '');
+    }
+    let localReferencesRewritten = !prepared.changed;
+    let localRewriteError = '';
+    if (prepared.changed) {
+      try {
+        await store.applyMediaReferenceRewrite(prepared.state, prepared.originalFingerprint);
+        localReferencesRewritten = workspaceFingerprint(store.workspace) === prepared.fingerprint;
+      } catch (cause) {
+        localRewriteError = (cause as Error).message || '本地媒体引用替换未能完成。';
+      }
+    }
+    acknowledgeLocalWorkspacePush(result.revision, result.updatedAt, prepared.fingerprint);
+    remoteRevision.value = syncState.value.remoteRevision ?? result.revision;
+    remoteUpdatedAt.value = syncState.value.remoteUpdatedAt || result.updatedAt;
+    const mediaSummary = prepared.mediaStats.localObjects
+      ? `附件 ${prepared.mediaStats.uploadedObjects} 个新上传、${prepared.mediaStats.reusedObjects} 个按二进制校验复用。`
+      : '';
+    notice.value = localReferencesRewritten
+      ? `本机版本已成功覆盖云端，云端 revision 更新为 ${result.revision}。 ${mediaSummary}${prepared.changed ? '本机媒体引用已切换为云端地址；原始 IndexedDB 附件保留用于离线和恢复。' : ''}${reconciliationWarning}`
+      : `云端已确认本机版本（revision ${result.revision}），但本机媒体引用尚未替换；本机数据和附件原件均已保留。请重新读取后再同步。${localRewriteError ? '原因：' + localRewriteError : ''}${reconciliationWarning}`;
+  } catch (cause) {
+    error.value = (cause as Error).message || '本机版本覆盖云端失败。';
+  } finally {
+    endManualWorkspaceSync();
+    busy.value = false;
+  }
+}
+
 async function pushLocal() {
   if (store.legacyUpdateAvailable || store.recoveryRequired || syncState.value.externalChange || syncState.value.remoteChanged) {
     error.value = '检测到外部工作区更新或恢复保护。请先导入并核对最新快照，不能推送当前旧版本。';
@@ -774,7 +890,7 @@ onMounted(async () => {
     <section v-if="signedIn" class="panel">
       <div class="panel-heading"><div><p class="eyebrow">REVISION CONTROL</p><h2>多设备同步</h2></div><span class="pill" :class="syncState.autoSyncEnabled ? 'pill-green' : 'pill-muted'">{{ syncState.autoPushInFlight ? '正在自动推送' : syncState.autoSyncEnabled ? '自动同步已启用' : '等待首次确认 / 冲突处理' }}</span></div>
       <div class="sync-state"><div><span>当前已检查的云端 revision</span><strong>{{ remoteRevision === null ? '尚未读取' : remoteRevision }}</strong></div><div><span>云端更新时间</span><strong>{{ formatDate(remoteUpdatedAt) }}</strong></div></div>
-      <div class="button-row"><button class="button button-secondary" :disabled="busy || syncState.autoPushInFlight" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || syncState.remoteChanged || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="pushLocal">手动推送本地</button><button class="button button-danger-ghost" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
+      <div class="button-row"><button class="button button-secondary" :disabled="busy || syncState.autoPushInFlight" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || syncState.remoteChanged || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="pushLocal">手动推送本地</button><button v-if="syncState.remoteChanged && remoteRevision !== null && remoteRevision > 0" class="button button-danger-ghost" :disabled="busy || syncState.autoPushInFlight || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="overwriteRemoteWithLocal">用本机版本覆盖云端</button><button class="button button-danger-ghost" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
       <p class="muted">{{ syncState.message }}</p>
       <p v-if="syncState.externalChange" class="inline-warning">检测到其他标签页或旧版工作台的数据更新。当前页面已暂停保存，先导入最新共享快照再继续。</p>
       <p v-if="syncState.remoteChanged" class="inline-warning">云端 revision 已变化，之前读取的版本已失效。请重新读取并比较，系统不会自动覆盖。</p>
