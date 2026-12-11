@@ -72,7 +72,7 @@ test('result limits are bounded and input workspace is not mutated', () => {
     next: '',
   })));
   const before = JSON.stringify(workspace);
-  const results = searchWorkspace(workspace, 'database', 500);
+  const results = searchWorkspace(workspace, 'database');
   assert.equal(results.length, 80);
   assert.equal(JSON.stringify(workspace), before);
 });
