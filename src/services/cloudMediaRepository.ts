@@ -571,8 +571,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     totalBytes: summary.totalBytes,
     referencedObjects: summary.referencedObjects,
     referencedBytes: summary.referencedBytes,
-    reviewAsUnusedObjects: summary.reviewAsUnusedObjects,
-    reviewAsUnusedBytes: summary.reviewAsUnusedBytes,
+    reviewAsUnusedObjects: entries.filter((entry) => entry.reviewAsUnused).length,
+    reviewAsUnusedBytes: entries.filter((entry) => entry.reviewAsUnused).reduce((sum, entry) => sum + entry.size, 0),
     pendingCleanupObjects: entries.filter((entry) => entry.pendingCleanup).length,
     pendingReconciliationEntries: reconciliationQueueReadable ? pendingReconciliationPaths.size : null,
     pendingReconciliationPresentObjects: scanComplete && reconciliationQueueReadable
