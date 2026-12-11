@@ -60,6 +60,7 @@ test('the reset UI uses the atomic JSON import path and serializes against autom
   ]);
   assert.match(settings, /const baseline = await getWorkspaceRow\(\)/);
   assert.match(settings, /await store\.resetWorkspace\(baseline\.fingerprint\)/);
+  assert.match(settings, /acknowledgeWorkspaceReset\(\)/);
   assert.match(store, /async function resetWorkspace\(expectedFingerprint: string\)/);
   assert.match(store, /replaceWorkspaceIfFingerprint\([\s\S]*?defaultWorkspace\(\)[\s\S]*?expectedFingerprint/);
   assert.match(store, /assertLegacyMirrorMatches\(expectedFingerprint\)/);
@@ -74,6 +75,10 @@ test('the reset UI uses the atomic JSON import path and serializes against autom
   assert.match(normalizer, /profileName: '朋友'/);
   assert.match(normalizer, /ledgerCategories: DEFAULT_CATEGORIES/);
   assert.match(coordinator, /revision compare-and-swap/);
+  assert.match(coordinator, /export function acknowledgeWorkspaceReset\(\)/);
+  assert.match(coordinator, /state\.value\.autoSyncEnabled && state\.value\.remoteRevision !== null && state\.value\.remoteRevision > 0/);
+  assert.match(coordinator, /工作区已重置并留存本机恢复快照/);
+  assert.match(coordinator, /state\.value\.remoteChanged \|\| state\.value\.externalChange/);
 });
 
 test('reset policy does not permit reset while recovery or cloud conflict protections are active', () => {
@@ -84,4 +89,17 @@ test('reset policy does not permit reset while recovery or cloud conflict protec
   });
   assert.equal(policy.canReset, false);
   assert.match(policy.blockedReason, /恢复保护/);
+});
+
+test('reset acknowledgement preserves the verified auto-sync baseline but does not erase concurrent conflicts', async () => {
+  const coordinator = await read('../src/services/workspaceSyncCoordinator.ts');
+  const resetAck = coordinator.slice(
+    coordinator.indexOf('export function acknowledgeWorkspaceReset()'),
+    coordinator.indexOf('export async function pushWorkspaceWithRetry('),
+  );
+  assert.match(resetAck, /if \(state\.value\.remoteChanged \|\| state\.value\.externalChange \|\| state\.value\.passwordRecovery\)/);
+  assert.match(resetAck, /if \(state\.value\.autoSyncEnabled && state\.value\.remoteRevision !== null && state\.value\.remoteRevision > 0\)/);
+  assert.match(resetAck, /scheduleAutomaticPush\(WORKSPACE_AUTO_PUSH_FOLLOWUP_MS\)/);
+  assert.doesNotMatch(resetAck, /disableAutomaticSync\(\)/);
+  assert.doesNotMatch(resetAck, /state\.value\.remoteChanged = false/);
 });
