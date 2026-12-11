@@ -45,7 +45,7 @@ test('private media bucket and all four object policies stay owner-folder scoped
 });
 
 test('manual RLS verification is transaction-scoped, read-only, and uses authenticated role', () => {
-  assert.match(verificationSql, /begin\\s*;/i);
+  assert.match(verificationSql, /begin\s*;/i);
   assert.match(verificationSql, /set local role authenticated/i);
   assert.match(verificationSql, /request\.jwt\.claim\.sub/i);
   assert.match(verificationSql, /request\.jwt\.claims/i);
