@@ -180,7 +180,7 @@ def main() -> None:
             expect(resource_rows).to_have_count(3)
             for index, title in enumerate(resource_titles[:3]):
                 expect(resource_rows.nth(index)).to_contain_text(title)
-            expect(resource_rows).not_to_contain_text(resource_titles[3])
+            expect(resource_rows.filter(has_text=resource_titles[3])).to_have_count(0)
             expect(page.locator(".dashboard-weekly-strip article").nth(3).locator("strong")).to_have_text("4")
             expect(page.locator(".metric-card").nth(2).locator(".metric-count")).to_have_text("4")
 
