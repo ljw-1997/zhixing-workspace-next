@@ -161,13 +161,14 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 安全边界：E2E bundle 构建时清空 Supabase URL / publishable key；本批只测试本地 IndexedDB 与 localStorage，不连接真实 Supabase Auth，不访问云端用户工作区，不上传/删除 Storage 对象，不改业务逻辑、Schema、RLS、Bucket 或生产数据。真实 Auth、云端附件恢复和跨设备恢复仍需专用测试账号。
 
-## 7. 主线与发布状态（PR #37–#38 合并后）
+## 7. 主线与发布状态（PR #37–#39 合并后）
 
 - 本轮开始主线：`a16ef9435ac8ef1452afc50850b4dc202df433a7`（PR #37 合并后）。
 - PR #38 head：`1bea4d5abfc465915130e027568d107ff31ba745`；合并提交及当前 `main` HEAD：`0b2a694e236614f8398ac451161f1ac6b134a2df`。
 - PR #38 Run #165（代码提交）及 Run #167（文档更新）均 success；TypeScript、单元/回归、旧版 Node/Chromium、生产构建、隔离 Vue E2E、workspace smoke、全局搜索和知识库工具栏矩阵全部通过。
 - 合并后 Pages Run #168：build success、deploy success；已核实 `main` HEAD 与 PR #38 merge commit 完全一致。
 - PR #37 合并后 Pages Run #162 亦已 build/deploy success。PR #37、#38 均未修改 Supabase 生产 Auth/RLS/Bucket/Edge Function 或个人工作区数据。
+- PR #39 仅归档文档，合并提交 / 当时 `main` HEAD：`140fb57ebcb2ae45686b9fbe27920aac180b5153`；合并后 Pages Run #170 build/deploy success。
 
 ## 8. 最近完成批次：记账模板复用与统计视图 Chromium 验收
 
@@ -193,7 +194,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 1. **已完成并合并（PR #37）**：知识库完整 Tiptap toolbar parity matrix；main 合并提交 `a16ef9435ac8ef1452afc50850b4dc202df433a7`，Pages Run #162 build/deploy 均成功。
 2. **已完成并合并（PR #38）**：全局搜索跨日常记录、知识卡片和资源收藏页面级 Chromium 验收；main 合并提交 `0b2a694e236614f8398ac451161f1ac6b134a2df`，Pages Run #168 build/deploy 均成功。
-3. 个人偏好及其它页面交互覆盖（下一轮只选其中一个小模块）。
+3. **本批个人显示称呼已完成（PR #40）**；其它页面交互仍按单模块逐项验收。
 4. 真实 Supabase disposable user 端到端：RLS、私有 Bucket 上传/下载/复用/删除、usage-monitor 白名单。
 5. 双标签页/两设备 CAS、断网恢复、上传响应不确定和队列恢复。
 6. 旧版数据迁移样本核对、旧 ZIP 样本兼容、关闭旧版入口前的最终迁移演练。
@@ -224,7 +225,19 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 本批已合并、部署并完成归档；下一批个人偏好或其它模块不自动开始。
 
-## 12. 每次继续的执行门槛
+## 12. 当前批次：个人显示称呼浏览器验收
+
+**状态：代码与浏览器验收通过；文档复验后待合并**
+
+- PR：[ #40 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/40)，分支 `refactor/phase22-profile-name-browser`。
+- 当前 head / Run #172 通过的 SHA：`61a909db0692352d97afc91e7a9425af93a96868`；PR #40 尚未合并。
+- Run #171 首轮失败仅因 Playwright 文本过滤器同时匹配个人偏好面板和恢复初始数据面板；收窄为精确标题定位后，Run #172 对最新 head 全量通过。
+- Run #172：TypeScript、单元/回归、旧版 V21.2.10 Node/Chromium、生产构建、隔离 Vue E2E、workspace smoke、global search smoke、profile preference smoke、knowledge toolbar matrix 全部 success。
+- 新增 `tests/e2e/vue-profile-preference-smoke.py`，接入 `.github/workflows/pages.yml`。浏览器验证 Workspace V5 默认称呼“朋友”、输入脏状态与保存按钮、首尾空格规范化、保存成功提示、首页欢迎标题和头像同步、30 字符输入限制、空白回退默认值，以及刷新后持久化。
+- 用例使用全新本地 IndexedDB profile；E2E build/preview 清空 Supabase URL / Publishable Key，并断言无 Supabase 外部请求。证明的是本地偏好事务和 UI 行为，不代表云端 Auth/RLS、云同步或跨设备偏好冲突已验收。
+- 本批未修改个人偏好业务实现、Workspace Schema、Supabase Auth/RLS/Bucket/Edge Function、生产数据或旧版 runtime；只增加浏览器验收与 CI 接入。
+
+## 13. 每次继续的执行门槛
 
 1. 先读本文件、功能矩阵、审查路线图和最新 main。
 2. 每轮只完成一个有限批次；功能、测试、文档和本文件同批更新。

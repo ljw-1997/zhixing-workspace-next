@@ -64,6 +64,8 @@ jobs:
         run: python tests/e2e/vue-workspace-smoke.py
       - name: Vue global search browser smoke
         run: python tests/e2e/vue-global-search-smoke.py
+      - name: Vue profile preference browser smoke
+        run: python tests/e2e/vue-profile-preference-smoke.py
       - name: Vue knowledge toolbar parity matrix
         run: python tests/e2e/vue-knowledge-toolbar-matrix.py
       - name: Upload Pages artifact
