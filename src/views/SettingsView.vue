@@ -49,6 +49,8 @@ const mediaInventoryBusy = ref(false);
 const mediaInventoryError = ref('');
 const zipBusy = ref(false);
 const zipProgress = ref('');
+const profileNameDraft = ref('');
+const profileNameDirty = ref(false);
 const signedIn = computed(() => Boolean(user.value));
 const sourceLabels: Record<string, string> = {
   fresh: '新建的本地工作区',
@@ -59,7 +61,30 @@ const sourceLabels: Record<string, string> = {
 };
 const sourceLabel = computed(() => sourceLabels[store.source] || store.source);
 
+watch(() => store.workspace.profileName, (value) => {
+  if (!profileNameDirty.value) profileNameDraft.value = String(value || '朋友');
+}, { immediate: true });
+
+
 function clearMessages() { notice.value = ''; error.value = ''; }
+
+async function saveProfileName() {
+  if (busy.value) return;
+  clearMessages();
+  busy.value = true;
+  try {
+    const clean = String(profileNameDraft.value || '').trim().slice(0, 30) || '朋友';
+    await store.updateProfileName(clean);
+    profileNameDraft.value = clean;
+    profileNameDirty.value = false;
+    notice.value = '个人显示称呼已保存。';
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '保存个人偏好失败。';
+  } finally {
+    busy.value = false;
+  }
+}
+
 function formatDate(value: string): string {
   if (!value) return '暂无';
   const d = new Date(value);
@@ -422,6 +447,14 @@ onMounted(async () => {
 
 <template>
   <div class="page-stack settings-page">
+    <section class="panel">
+      <div class="panel-heading"><div><p class="eyebrow">PERSONAL PREFERENCES</p><h2>个人显示偏好</h2></div><span class="pill pill-muted">Workspace V5</span></div>
+      <div class="form-grid">
+        <label>显示称呼<input v-model="profileNameDraft" type="text" maxlength="30" autocomplete="nickname" placeholder="朋友" @input="profileNameDirty = true"></label>
+      </div>
+      <div class="button-row"><button class="button button-primary" :disabled="busy || !profileNameDirty" @click="saveProfileName">保存偏好</button></div>
+      <p class="small-note">称呼保存在本地工作区中，并随 JSON / ZIP 备份及云端同步；首页问候和右上角头像会使用此称呼。</p>
+    </section>
     <section class="panel">
       <div class="panel-heading"><div><p class="eyebrow">LOCAL-FIRST DATA</p><h2>本地工作区</h2></div><span class="pill pill-green">{{ store.initialized ? '已初始化' : '初始化中' }}</span></div>
       <div class="metric-grid">
