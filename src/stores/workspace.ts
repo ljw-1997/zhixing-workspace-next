@@ -5,7 +5,8 @@ import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFing
 import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
-import { normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
+import { collectKnowledgeMediaReferences, normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
+import { enqueueRemovedKnowledgeMediaReferences, scheduleLocalMediaReclamation, LOCAL_MEDIA_RECLAMATION_GRACE_MS } from '../services/mediaReclamationService';
 import { normalizeProfileName } from '../domain/profile/profile-utils.mjs';
 import { bootstrapWorkspace, importJsonBackup, importLatestLegacySnapshot } from '../services/workspaceMigration';
 import { getWorkspaceRow, mutateWorkspace, replaceWorkspaceIfFingerprint, type WorkspaceRow } from '../infrastructure/db/workspaceRepository';
@@ -139,6 +140,35 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     transactions: workspace.value.ledgerTransactions.length,
   }));
 
+  function collectWorkspaceMediaReferences(state: WorkspaceV5): Set<string> {
+    const references = new Set<string>();
+    state.notes.forEach((note) => collectKnowledgeMediaReferences(note.content).forEach((reference) => references.add(reference)));
+    return references;
+  }
+
+  function queueRemovedNoteMedia(content: string): void {
+    const references = collectKnowledgeMediaReferences(content);
+    if (!references.length) return;
+    try {
+      enqueueRemovedKnowledgeMediaReferences(references);
+    } catch (cause) {
+      console.warn('[ZhixingMedia] Could not persist cloud attachment cleanup intent; the object remains untouched.', cause);
+    }
+    scheduleLocalMediaReclamation(LOCAL_MEDIA_RECLAMATION_GRACE_MS + 250);
+  }
+
+  function reconcileRemovedWorkspaceMedia(previous: WorkspaceV5, next: WorkspaceV5): void {
+    const retained = collectWorkspaceMediaReferences(next);
+    const removed = [...collectWorkspaceMediaReferences(previous)].filter((reference) => !retained.has(reference));
+    if (!removed.length) return;
+    try {
+      enqueueRemovedKnowledgeMediaReferences(removed);
+    } catch (cause) {
+      console.warn('[ZhixingMedia] Could not persist cloud attachment cleanup intent; the object remains untouched.', cause);
+    }
+    scheduleLocalMediaReclamation(LOCAL_MEDIA_RECLAMATION_GRACE_MS + 250);
+  }
+
   function updateFromRow(row: WorkspaceRow) {
     workspace.value = row.state;
     source.value = row.source;
@@ -257,11 +287,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistKnowledgeUndoQueue(knowledgeUndoItems.value);
   }
 
+  function expireKnowledgeUndoEntry(id: string): void {
+    const entry = knowledgeUndoItems.value.find((item) => item.id === id);
+    if (!entry) return;
+    if (entry.expiresAt > Date.now()) {
+      scheduleKnowledgeUndoExpiry(entry);
+      return;
+    }
+    removeKnowledgeUndoEntry(id);
+    queueRemovedNoteMedia(entry.note.content);
+  }
+
   function scheduleKnowledgeUndoExpiry(entry: KnowledgeUndoEntry) {
     const previous = knowledgeUndoTimers.get(entry.id);
     if (previous) clearTimeout(previous);
     const delay = Math.max(0, entry.expiresAt - Date.now()) + 30;
-    knowledgeUndoTimers.set(entry.id, setTimeout(() => removeKnowledgeUndoEntry(entry.id), delay));
+    knowledgeUndoTimers.set(entry.id, setTimeout(() => expireKnowledgeUndoEntry(entry.id), delay));
   }
 
   function restoreKnowledgeUndoQueue() {
@@ -277,26 +318,31 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!Array.isArray(parsed)) return;
     const now = Date.now();
     const existingIds = new Set(workspace.value.notes.map((note) => note.id));
-    const restored = parsed.filter((entry): entry is KnowledgeUndoEntry =>
+    const validEntries = parsed.filter((entry): entry is KnowledgeUndoEntry =>
       Boolean(entry)
       && typeof entry.id === 'string'
       && entry.note && typeof entry.note.id === 'string'
       && typeof entry.note.title === 'string'
       && typeof entry.note.content === 'string'
       && Number.isInteger(entry.index) && entry.index >= 0
-      && Number.isFinite(entry.expiresAt) && entry.expiresAt > now
+      && Number.isFinite(entry.expiresAt)
       && !existingIds.has(entry.note.id),
-    ).slice(-40);
+    );
+    const expired = validEntries.filter((entry) => entry.expiresAt <= now);
+    const restored = validEntries.filter((entry) => entry.expiresAt > now).slice(-40);
     knowledgeUndoItems.value = restored;
     persistKnowledgeUndoQueue(restored);
     restored.forEach(scheduleKnowledgeUndoExpiry);
+    expired.forEach((entry) => queueRemovedNoteMedia(entry.note.content));
   }
 
   function clearKnowledgeUndoQueue() {
+    const removedEntries = knowledgeUndoItems.value.slice();
     knowledgeUndoItems.value = [];
     knowledgeUndoTimers.forEach((timer) => clearTimeout(timer));
     knowledgeUndoTimers.clear();
     persistKnowledgeUndoQueue([]);
+    removedEntries.forEach((entry) => queueRemovedNoteMedia(entry.note.content));
   }
 
   async function loadSavedRow() {
@@ -320,6 +366,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       restoreRecordUndoQueue();
       restoreResourceUndoQueue();
       restoreKnowledgeUndoQueue();
+      scheduleLocalMediaReclamation(0);
     } catch (cause) {
       error.value = (cause as Error).message || '工作区初始化失败。';
     } finally {
@@ -328,6 +375,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function refreshFromLegacy() {
+    const previousWorkspace = workspace.value;
     loading.value = true;
     error.value = '';
     try {
@@ -337,6 +385,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       recoveryRequired.value = false;
       await loadSavedRow();
       mirrorLegacyWorkspace(workspace.value);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, workspace.value);
       // A whole-workspace replacement invalidates pending record undo snapshots.
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
@@ -352,6 +401,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function resetWorkspace(expectedFingerprint: string): Promise<void> {
     if (!initialized.value) await init();
+    const previousWorkspace = workspace.value;
     if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
     if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
     if (legacyUpdateAvailable.value || recoveryRequired.value) {
@@ -375,6 +425,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       legacyUpdateAvailable.value = false;
       recoveryRequired.value = false;
       mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
       // A whole-workspace reset invalidates every per-item Undo snapshot.
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
@@ -391,6 +442,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function importJson(text: string) {
+    const previousWorkspace = workspace.value;
     loading.value = true;
     error.value = '';
     try {
@@ -400,6 +452,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       recoveryRequired.value = false;
       await loadSavedRow();
       mirrorLegacyWorkspace(workspace.value);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, workspace.value);
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
@@ -419,6 +472,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    */
   async function applyMediaReferenceRewrite(candidate: unknown, expectedFingerprint: string): Promise<WorkspaceV5> {
     if (!initialized.value) await init();
+    const previousWorkspace = workspace.value;
     if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
     if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
     if (legacyUpdateAvailable.value) {
@@ -444,6 +498,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       );
       updateFromRow(row);
       mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
       return row.state;
     } catch (cause) {
       error.value = (cause as Error).message;
@@ -453,6 +508,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function applyRemote(state: unknown, expectedFingerprint?: string | null) {
     if (!initialized.value) await init();
+    const previousWorkspace = workspace.value;
     if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
     if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
     if (legacyUpdateAvailable.value) {
@@ -476,6 +532,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       legacyUpdateAvailable.value = false;
       recoveryRequired.value = false;
       mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
@@ -495,6 +552,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function restoreFromFullZip(candidate: unknown, expectedFingerprint: string | null): Promise<WorkspaceV5> {
     if (!initialized.value) await init();
+    const previousWorkspace = workspace.value;
     if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
     if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
     if (expectedFingerprint === null && !recoveryRequired.value) {
@@ -518,6 +576,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       legacyUpdateAvailable.value = false;
       recoveryRequired.value = false;
       mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
       recordUndoItems.value = [];
       undoTimers.forEach((timer) => clearTimeout(timer));
       undoTimers.clear();
@@ -562,13 +621,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (legacyUpdateAvailable.value) {
       throw new Error('检测到尚未处理的旧版数据更新。请先前往设置导入或检查旧版快照，再继续编辑。');
     }
-    const expectedFingerprint = workspaceFingerprint(workspace.value);
+    const previousWorkspace = workspace.value;
+    const expectedFingerprint = workspaceFingerprint(previousWorkspace);
     const { row, result } = await mutateWorkspace((draft) => {
       assertLegacyMirrorMatches(expectedFingerprint);
       return mutator(draft);
     }, expectedFingerprint);
     updateFromRow(row);
     mirrorLegacyWorkspace(row.state);
+    reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
     return result;
   }
 
