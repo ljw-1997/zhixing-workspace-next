@@ -267,6 +267,22 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
       return;
     }
 
+    // Auth sessions can change while an upload is in flight. Re-read the
+    // authenticated user immediately before the workspace CAS so local data
+    // can never be committed into a newly selected account.
+    const currentUser = await getSignedInUser();
+    if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    if (!currentUser || currentUser.id.toLowerCase() !== expectedUserId.toLowerCase()) {
+      disableAutomaticSync();
+      setMessage('附件准备期间登录账号发生变化。本次工作区写入已取消，原始本地数据和待核验附件均已保留。');
+      return;
+    }
+    if (latestRevision !== expectedRevision || state.value.remoteChanged
+      || state.value.externalChange || state.value.passwordRecovery) {
+      setMessage('云端 revision 或同步状态在提交前发生变化。本次自动推送已取消，请重新读取云端版本。');
+      return;
+    }
+
     autoPushSnapshot = { expectedRevision, fingerprint: prepared.fingerprint };
     const result = await pushWorkspaceWithRetry(prepared.state, expectedRevision);
     if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
