@@ -45,7 +45,7 @@ npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir dist-e2e
 python tests/e2e/vue-workspace-smoke.py
 ```
 
-当前 Vue 浏览器测试先覆盖日常记录的创建、编辑、删除撤销，以及刷新后的 IndexedDB 持久化。后续会按功能矩阵逐步增加记账、资源收藏、知识库编辑器、JSON/ZIP 导入导出和异常恢复测试。
+当前 Vue 浏览器测试覆盖日常记录的创建、编辑、删除撤销、跨刷新撤销队列恢复与立即永久删除；记账覆盖记账人创建及支出录入/列表显示。后续会按功能矩阵逐步增加记账模板与统计、资源收藏、知识库编辑器、媒体附件、JSON/ZIP 导入导出和异常恢复测试。
 
 ## 旧版 V21.2.10 Node 回归
 

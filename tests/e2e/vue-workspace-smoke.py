@@ -141,6 +141,36 @@ def main() -> None:
             page.reload(wait_until="networkidle")
             expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
 
+            # Ledger: create a bookkeeper and one expense in the isolated local workspace.
+            navigation.get_by_role("link", name="记账").click()
+            expect(page.locator(".ledger-page .page-intro h2")).to_have_text("记账")
+
+            manage = page.locator("details.ledger-manage")
+            manage.locator("summary").click()
+            people_section = page.locator(".ledger-manage-grid > section").nth(0)
+            people_section.get_by_role("button", name="＋ 添加").click()
+            person_dialog = page.get_by_role("dialog", name="新增记账人")
+            expect(person_dialog).to_be_visible()
+            person_name = "E2E 测试记账人"
+            person_dialog.locator("input").fill(person_name)
+            person_dialog.get_by_role("button", name="保存").click()
+            expect(people_section).to_contain_text(person_name, timeout=10000)
+
+            page.get_by_role("button", name="记支出").click()
+            expense_dialog = page.get_by_role("dialog", name="记录支出")
+            expect(expense_dialog).to_be_visible()
+            expense_dialog.locator("select").nth(1).select_option(label=person_name)
+            expense_dialog.locator('input[placeholder="0.00"]').fill("68.50")
+            expense_title = "E2E 测试早餐支出"
+            expense_dialog.locator('input[placeholder="例如：早餐、地铁、房租、工资"]').fill(expense_title)
+            expense_dialog.get_by_role("button", name="保存").click()
+
+            expense_row = page.locator(".ledger-table tbody tr").filter(has_text=expense_title)
+            expect(expense_row).to_be_visible(timeout=10000)
+            expect(expense_row).to_contain_text(person_name)
+            expect(expense_row).to_contain_text("68.50")
+            expect(page.locator(".ledger-page")).to_contain_text("1 笔支出")
+
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
