@@ -29,7 +29,9 @@ test('media candidates are persisted before any bounded Storage upload begins', 
   assert.match(service, /MAX_WORKSPACE_MEDIA_CONCURRENCY|runBoundedConcurrent/);
   assert.match(queue, /private-media-reconcile\.v1:/);
   assert.match(queue, /one key per object/i);
-  assert.doesNotMatch(service, /\.remove\s*\(|deleteMany\s*\(/);
+  const preparationOnly = service.slice(0, service.indexOf('export async function acknowledgePreparedWorkspaceMedia('));
+  assert.doesNotMatch(preparationOnly, /\.remove\s*\(|deleteMany\s*\(/);
+  assert.match(service, /removeMediaReconciliationReferences/);
 });
 
 test('manual push commits media-rewritten JSON only after revision CAS succeeds', () => {
@@ -39,6 +41,22 @@ test('manual push commits media-rewritten JSON only after revision CAS succeeds'
   assert.match(handler, /if \(result\.status === 'conflict'\)/);
   assert.ok(handler.indexOf('store.applyMediaReferenceRewrite') > handler.indexOf('} else {'));
   assert.match(handler, /acknowledgeLocalWorkspacePush\(result\.revision, result\.updatedAt, prepared\.fingerprint\)/);
+  assert.match(handler, /acknowledgePreparedWorkspaceMedia\(prepared\)/);
+});
+
+test('cloud pull clears uploaded-media reconciliation markers only after the CAS and revision are verified', () => {
+  const handler = settings.match(/async function pullRemote\\(\\)[\\s\\S]*?\\n\\}/)?.[0] || '';
+  assert.match(handler, /pushWorkspaceWithRetry\(prepared\.state, remote\.revision\)/);
+  assert.match(handler, /confirmedMeta\.revision !== restoreRevision/);
+  assert.match(handler, /acknowledgePreparedWorkspaceMedia\(prepared\)/);
+});
+
+test('media reconciliation acknowledgement clears only refs from the confirmed prepared snapshot', () => {
+  const acknowledgement = service.match(/export async function acknowledgePreparedWorkspaceMedia\\([\\s\\S]*?\\n\\}/)?.[0] || '';
+  assert.match(acknowledgement, /prepared\.uploadedReferences/);
+  assert.match(acknowledgement, /getSignedInUser\(\)/);
+  assert.match(acknowledgement, /parsed\.ownerId !== ownerId/);
+  assert.match(acknowledgement, /removeMediaReconciliationReferences\(storage, ownerId, references\)/);
 });
 
 test('local URI replacement uses a fingerprint CAS and creates a Recovery snapshot without clearing Undo queues', () => {
