@@ -531,6 +531,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return result;
   }
 
+  async function updateProfileName(inputName: string): Promise<void> {
+    const profileName = String(inputName || '').trim().slice(0, 30) || '朋友';
+    await commitMutation((draft) => {
+      draft.profileName = profileName;
+    });
+  }
+
   async function createRecord(input: RecordInput): Promise<DailyRecord> {
     const clean = normalizeRecordInput(input);
     const now = new Date().toISOString();
@@ -973,7 +980,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip,
+    init, refreshFromLegacy, importJson, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
