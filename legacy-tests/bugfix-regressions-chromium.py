@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 HTML = (ROOT / 'index.html').read_text(encoding='utf-8')
 HTML = re.sub(r'<link\b[^>]*href="\./styles\.css[^"]*"[^>]*>', '', HTML)
 HTML = re.sub(r'<script\b[^>]*\bsrc="[^"]+"[^>]*>\s*</script>', '', HTML)
@@ -112,7 +112,7 @@ def measure_words(page, root_selector, words):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
 
     # Case 1: six different font sizes remain unchanged across block-format changes and save.
     page, page_errors = boot_page(browser)

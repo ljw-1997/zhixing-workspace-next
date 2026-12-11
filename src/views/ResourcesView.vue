@@ -178,6 +178,22 @@ async function undoLastDelete() {
   }
 }
 
+async function finalizeDelete() {
+  const entry = latestUndo.value;
+  if (!entry || busy.value) return;
+  if (!window.confirm(`立即永久删除资源「${entry.label}」？此操作不可撤销。`)) return;
+  busy.value = true;
+  pageError.value = '';
+  try {
+    const finalized = store.finalizeResourceDeletion(entry.id);
+    notice.value = finalized ? `资源「${entry.label}」已永久删除。` : '撤销窗口已结束，资源保持删除状态。';
+  } catch (error) {
+    pageError.value = error instanceof Error ? error.message : '永久删除资源失败，撤销快照已保留。';
+  } finally {
+    busy.value = false;
+  }
+}
+
 function resetFilters() {
   filters.category = '全部';
   filters.tag = '';
@@ -203,6 +219,7 @@ function resetFilters() {
     <div v-if="notice" class="notice-panel" role="status">
       <span>{{ notice }}</span>
       <button v-if="latestUndo && notice.includes('删除')" class="text-link" type="button" :disabled="busy || store.legacyUpdateAvailable" @click="undoLastDelete">撤销删除</button>
+      <button v-if="latestUndo && notice.includes('删除')" class="text-link danger-text" type="button" :disabled="busy || store.loading || store.legacyUpdateAvailable || store.recoveryRequired" @click="finalizeDelete">立即永久删除</button>
       <button class="resources-notice-close" type="button" aria-label="关闭提示" @click="notice = ''">×</button>
     </div>
 

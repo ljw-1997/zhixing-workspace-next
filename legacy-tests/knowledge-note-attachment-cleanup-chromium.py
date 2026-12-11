@@ -1,7 +1,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 html = (ROOT / 'index.html').read_text(encoding='utf-8')
 html = html.replace('<link rel="stylesheet" href="./styles.css" />', '')
 for src in ['./workspace-schema.js', './app.js', './sync-config.js', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0', './sync-client.js']:
@@ -14,7 +14,7 @@ ref_timed = 'supabase-storage://knowledge-media/11111111-1111-4111-8111-11111111
 ref_startup_expired = 'supabase-storage://knowledge-media/11111111-1111-4111-8111-111111111111/startup-expired.pdf'
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
     page = browser.new_page(viewport={"width": 1440, "height": 1000})
     page_errors = []
     page.on('pageerror', lambda error: page_errors.append(str(error)))

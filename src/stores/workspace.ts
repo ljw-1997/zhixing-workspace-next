@@ -188,6 +188,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  function assertUndoFinalizationSafe() {
+    if (loading.value || legacyUpdateAvailable.value || recoveryRequired.value) {
+      throw new Error('当前存在数据操作、旧版更新或恢复保护，已保留撤销快照。请先完成数据核对后再永久删除。');
+    }
+  }
+
   function removeUndoEntry(id: string) {
     const timer = undoTimers.get(id);
     if (timer) clearTimeout(timer);
@@ -789,6 +795,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return restored;
   }
 
+  function finalizeRecordDeletion(id: string): boolean {
+    assertUndoFinalizationSafe();
+    const entry = recordUndoItems.value.find((item) => item.id === id);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      removeUndoEntry(id);
+      return false;
+    }
+    if (workspace.value.records.some((record) => record.id === entry.record.id)) {
+      removeUndoEntry(id);
+      return false;
+    }
+    removeUndoEntry(id);
+    return true;
+  }
+
   async function createResource(input: ResourceInput): Promise<ResourceItem> {
     const clean = normalizeResourceInput(input);
     const now = new Date().toISOString();
@@ -876,6 +898,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return restored;
   }
 
+  function finalizeResourceDeletion(id: string): boolean {
+    assertUndoFinalizationSafe();
+    const entry = resourceUndoItems.value.find((item) => item.id === id);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      removeResourceUndoEntry(id);
+      return false;
+    }
+    if (workspace.value.resources.some((resource) => resource.id === entry.resource.id)) {
+      removeResourceUndoEntry(id);
+      return false;
+    }
+    removeResourceUndoEntry(id);
+    return true;
+  }
+
   async function createKnowledgeNote(input: KnowledgeNoteInput): Promise<KnowledgeNote> {
     const clean = normalizeKnowledgeNoteInput(input);
     const now = new Date().toISOString();
@@ -953,6 +991,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     });
     removeKnowledgeUndoEntry(id);
     return restored;
+  }
+
+  function finalizeKnowledgeNoteDeletion(id: string): boolean {
+    assertUndoFinalizationSafe();
+    const entry = knowledgeUndoItems.value.find((item) => item.id === id);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      expireKnowledgeUndoEntry(id);
+      return false;
+    }
+    if (workspace.value.notes.some((note) => note.id === entry.note.id)) {
+      removeKnowledgeUndoEntry(id);
+      return false;
+    }
+    removeKnowledgeUndoEntry(id);
+    queueRemovedNoteMedia(entry.note.content);
+    return true;
   }
 
   async function createLedgerTransaction(input: LedgerTransactionInput): Promise<LedgerTransaction> {
@@ -1157,9 +1212,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
     init, refreshFromLegacy, importJson, restoreJsonFromRecovery, resetWorkspace, resetDamagedWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
-    createRecord, updateRecord, deleteRecord, undoDeleteRecord,
-    createResource, updateResource, deleteResource, undoDeleteResource,
-    createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
+    createRecord, updateRecord, deleteRecord, undoDeleteRecord, finalizeRecordDeletion,
+    createResource, updateResource, deleteResource, undoDeleteResource, finalizeResourceDeletion,
+    createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote, finalizeKnowledgeNoteDeletion,
     createLedgerTransaction, updateLedgerTransaction, deleteLedgerTransaction,
     saveLedgerPerson, deleteLedgerPerson, saveLedgerItem, deleteLedgerItem,
     saveLedgerCategory, deleteLedgerCategory,

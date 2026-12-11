@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 HTML = (ROOT / 'index.html').read_text(encoding='utf-8')
 HTML = re.sub(r'<link\b[^>]*href="\./styles\.css[^\"]*"[^>]*>', '', HTML)
 HTML = re.sub(r'<script\b[^>]*\bsrc="[^"]+"[^>]*>\s*</script>', '', HTML)
@@ -15,7 +15,7 @@ ARCHIVE = (ROOT / 'backup-archive.js').read_text(encoding='utf-8')
 CRC_WORKER = (ROOT / 'backup-crc-worker.js').read_text(encoding='utf-8')
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
     page = browser.new_page(viewport={'width': 1440, 'height': 1000})
     page_errors = []
     page.on('pageerror', lambda error: page_errors.append(str(error)))

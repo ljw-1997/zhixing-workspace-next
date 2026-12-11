@@ -5,7 +5,7 @@ import zipfile
 import struct
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / 'public' / 'legacy'
 
 def make_application_compatible_zip(path, entries):
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_STORED) as archive:
@@ -55,7 +55,7 @@ workspace = {
 }
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage'])
+    browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
     page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
     page_errors = []
     page.on('pageerror', lambda error: page_errors.append(str(error)))

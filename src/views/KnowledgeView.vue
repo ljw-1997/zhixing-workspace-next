@@ -176,6 +176,24 @@ async function undoDelete(entry: KnowledgeUndoEntry) {
     pageError.value = error instanceof Error ? error.message : '恢复知识卡片失败。';
   } finally { busy.value = false; }
 }
+async function finalizeDelete() {
+  const entry = latestUndo.value;
+  if (!entry || busy.value) return;
+  if (!window.confirm(`立即永久删除知识卡片「${entry.label}」？此操作不可撤销。`)) return;
+  busy.value = true;
+  pageError.value = '';
+  try {
+    const finalized = store.finalizeKnowledgeNoteDeletion(entry.id);
+    notice.value = finalized
+      ? `知识卡片「${entry.label}」已永久删除，附件已进入安全回收流程。`
+      : '撤销窗口已结束，知识卡片保持删除状态。';
+  } catch (error) {
+    pageError.value = error instanceof Error ? error.message : '永久删除知识卡片失败，撤销快照已保留。';
+  } finally {
+    busy.value = false;
+  }
+}
+
 function handleMediaError(event: Event) {
   const detail = (event as CustomEvent<string>).detail;
   pageError.value = detail || '附件读取失败。';
@@ -203,6 +221,7 @@ const settingsHref = `${import.meta.env.BASE_URL}#/settings`;
     <div v-if="latestUndo" class="notice-panel knowledge-undo-panel" role="status">
       <span>刚刚删除：{{ latestUndo.label }}</span>
       <button type="button" :disabled="busy" @click="undoDelete(latestUndo)">撤销删除</button>
+      <button type="button" class="danger-text" :disabled="busy || mediaUploading || store.loading || store.legacyUpdateAvailable || store.recoveryRequired" @click="finalizeDelete">立即永久删除</button>
       <small>撤销有效期 10 秒</small>
     </div>
 
