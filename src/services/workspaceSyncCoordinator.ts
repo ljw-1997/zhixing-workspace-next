@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkspaceV5 } from '../domain/workspace/types';
 import { LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { getSupabaseClient } from '../infrastructure/supabase/client';
+import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
 import {
   fetchRemoteWorkspace,
   fetchRemoteWorkspaceRevision,
@@ -251,6 +252,14 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
     });
 
     if (expectedGeneration !== generation || activeUserId !== expectedUserId) return;
+    // BroadcastChannel/storage notifications are fast but asynchronous. Re-read
+    // the durable IndexedDB row before the remote CAS so a tab that missed a
+    // notification cannot push an older in-memory snapshot over a newer local save.
+    const durableRowAfterMedia = await getWorkspaceRow();
+    if (!durableRowAfterMedia || durableRowAfterMedia.fingerprint !== originalFingerprint) {
+      markExternalChange('附件准备期间，另一个标签页已更新本地持久化工作区。本次自动上传已暂停，请刷新并核对最新快照。');
+      return;
+    }
     if (!state.value.autoSyncEnabled || state.value.remoteChanged || state.value.externalChange
       || state.value.passwordRecovery || latestRevision !== expectedRevision) {
       setMessage('准备附件期间云端版本或登录状态发生变化。本次自动推送已取消，附件待核验记录仍保留。');
@@ -275,6 +284,13 @@ async function runAutomaticPush(expectedGeneration: number): Promise<void> {
     if (!currentUser || currentUser.id.toLowerCase() !== expectedUserId.toLowerCase()) {
       disableAutomaticSync();
       setMessage('附件准备期间登录账号发生变化。本次工作区写入已取消，原始本地数据和待核验附件均已保留。');
+      return;
+    }
+    // Auth refresh can yield to other tabs. Check the durable local fingerprint
+    // one final time immediately before starting the remote compare-and-swap.
+    const durableRowBeforeCas = await getWorkspaceRow();
+    if (!durableRowBeforeCas || durableRowBeforeCas.fingerprint !== originalFingerprint) {
+      markExternalChange('提交云端前发现另一个标签页已保存了更新的本地工作区。本次自动上传已取消，请刷新并核对最新快照。');
       return;
     }
     if (latestRevision !== expectedRevision || state.value.remoteChanged
