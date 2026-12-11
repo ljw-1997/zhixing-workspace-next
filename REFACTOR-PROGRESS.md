@@ -225,18 +225,17 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 本批已合并、部署并完成归档；下一批个人偏好或其它模块不自动开始。
 
-## 12. 当前批次：个人显示称呼浏览器验收
+## 12. 最近完成批次：个人显示称呼浏览器验收
 
-**状态：代码与浏览器验收通过；文档复验后待合并**
+**状态：已合并并部署**
 
-- PR：[ #40 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/40)，分支 `refactor/phase22-profile-name-browser`。
-- 当前 head / Run #172 通过的 SHA：`61a909db0692352d97afc91e7a9425af93a96868`；PR #40 尚未合并。
-- Run #171 首轮失败仅因 Playwright 文本过滤器同时匹配个人偏好面板和恢复初始数据面板；收窄为精确标题定位后，Run #172 对最新 head 全量通过。
-- Run #172：TypeScript、单元/回归、旧版 V21.2.10 Node/Chromium、生产构建、隔离 Vue E2E、workspace smoke、global search smoke、profile preference smoke、knowledge toolbar matrix 全部 success。
+- PR：[ #40 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/40)，已于 2026-12-11 合并；分支 `refactor/phase22-profile-name-browser`。
+- PR head：`1642713562eb701d575695d540c732811f29f42d`；合并提交 / 当前 `main` HEAD：`01466d7c93c4e9ab07f46c65357f56c059e1fe28`。
+- PR Actions Run #172（浏览器验收代码 head）与 Run #174（最终文档 head）均 success；TypeScript、单元/回归、旧版 V21.2.10 Node/Chromium、生产构建、隔离 Vue E2E、workspace/global-search/profile-preference smoke、知识库 toolbar matrix 全部通过。
+- 合并后 GitHub Pages [Run #175](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48789424260)：build success、deploy success；已核实 `main` HEAD 与 PR #40 merge commit 完全一致。
 - 新增 `tests/e2e/vue-profile-preference-smoke.py`，接入 `.github/workflows/pages.yml`。浏览器验证 Workspace V5 默认称呼“朋友”、输入脏状态与保存按钮、首尾空格规范化、保存成功提示、首页欢迎标题和头像同步、30 字符输入限制、空白回退默认值，以及刷新后持久化。
 - 用例使用全新本地 IndexedDB profile；E2E build/preview 清空 Supabase URL / Publishable Key，并断言无 Supabase 外部请求。证明的是本地偏好事务和 UI 行为，不代表云端 Auth/RLS、云同步或跨设备偏好冲突已验收。
 - 本批未修改个人偏好业务实现、Workspace Schema、Supabase Auth/RLS/Bucket/Edge Function、生产数据或旧版 runtime；只增加浏览器验收与 CI 接入。
-
 ## 13. 每次继续的执行门槛
 
 1. 先读本文件、功能矩阵、审查路线图和最新 main。
