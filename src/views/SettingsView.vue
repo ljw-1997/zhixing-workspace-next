@@ -117,7 +117,7 @@ async function resetWorkspace() {
     '确定恢复初始数据吗？',
     '此操作会清空当前工作区中的日常记录、记账数据、知识卡片、资源收藏和个人称呼。',
     '重置前的完整工作区会保存为本机恢复快照留档；这不是可下载的备份，也不能替代完整 ZIP 备份。',
-    '已上传的图片和附件文件不会被本操作删除；未引用媒体仍需经过保护期和人工核查。',
+    '本次重置不会立即删除附件原件。本地孤儿附件会在 60 秒宽限和完整引用核验后安全回收；云端孤儿对象仍需人工确认后清理。',
     impact,
     '建议先导出完整 ZIP 备份。此操作不能通过普通撤销恢复。',
   ].join('\n\n');
@@ -651,7 +651,7 @@ async function exportBackup() {
     const link = document.createElement('a');
     link.href = url; link.download = `zhixing-workspace-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
-    notice.value = 'JSON 工作区备份已生成。注意：JSON 不保证完整媒体归档；含图片/附件请使用旧版完整 ZIP 备份功能。';
+    notice.value = 'JSON 工作区备份已生成。JSON 仅保存结构化数据与媒体引用；需要完整归档图片和附件，请使用本页“导出完整 ZIP 备份”。';
   } catch (cause) { error.value = (cause as Error).message; }
 }
 
@@ -661,7 +661,7 @@ async function importJson(event: Event) {
   if (!file) return;
   clearMessages(); busy.value = true;
   try {
-    if (file.size > 100 * 1024 * 1024) throw new Error('JSON 备份超过 100 MiB 安全上限，请使用旧版完整 ZIP 备份/恢复流程。');
+    if (file.size > 100 * 1024 * 1024) throw new Error('JSON 备份超过 100 MiB 安全上限，请改用本页“导入完整 ZIP”恢复。');
     const raw = await file.text();
     if (!window.confirm('导入 JSON 会替换当前本地工作区。替换前将自动保存恢复快照。媒体附件不包含在 JSON 中。继续吗？')) return;
     await store.importJson(raw);
@@ -737,7 +737,7 @@ async function importLegacy() {
   try {
     await store.refreshFromLegacy();
     acknowledgeExternalWorkspaceImport();
-    notice.value = '旧版浏览器数据已重新迁入。旧版媒体附件仍由兼容工作台负责管理。';
+    notice.value = '旧版浏览器工作区快照已重新迁入。原有附件二进制仍保存在共享 IndexedDB 媒体库中，无需重新上传或复制。';
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
