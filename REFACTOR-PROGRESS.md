@@ -20,7 +20,7 @@ PR #30 首次 CI #129 的失败是测试定位器同时命中 JSON 与 ZIP 两�
 
 ## 最近完成批次：完整 ZIP 备份/恢复浏览器验收
 
-<badge>本批已完成</badge>
+**状态：已完成**
 
 - PR：[ #31 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/31)，已于 2026-12-11 合并。
 - 合并提交：`8788ec1ddca8dbaccc9ff6cf3e7dc841e875b55a`；合并后已核实 `main` HEAD 与之相同。
@@ -32,7 +32,7 @@ PR #30 首次 CI #129 的失败是测试定位器同时命中 JSON 与 ZIP 两�
 功能分支 head：`24407dc0b20496e4406430a1aae5fc2584faf1c5`
 
 
-本批范围：
+本批已完成验收：
 - 在现有 Vue Chromium smoke 中导出完整 ZIP，检查 ZIP CRC、`manifest.json`、Workspace V5 和附件清单。
 - 比对 PNG 与文本附件的二进制字节，确认 ZIP 真正包含媒体文件。
 - 篡改一份 ZIP 中的附件 payload，不更新 CRC；验证恢复拒绝且空白测试工作区不变。
