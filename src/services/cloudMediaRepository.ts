@@ -14,7 +14,6 @@ import {
   collectRichMediaReferenceCandidates,
   normalizeOwnedStoragePath,
   removeVerifiedLegacyCleanupQueuePaths,
-  reconcileCloudMediaCleanupGraceLedger,
   summarizeCloudMediaInventory,
 } from '../domain/media/cloud-media-utils.mjs';
 import { LEGACY_STORAGE_KEY, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
@@ -31,7 +30,6 @@ const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
 const LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v2';
 const OLDER_LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v1';
 const PENDING_STORAGE_GC_PREFIX = 'embedded-learning-pending-storage-gc-v1:';
-const CLEANUP_GRACE_LEDGER_PREFIX = 'zhixing-workspace-next.cloud-media-cleanup-grace.v1:';
 const CLOUD_REFERENCE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
 
 export interface CloudMediaInventoryEntry {
@@ -46,7 +44,6 @@ export interface CloudMediaInventoryEntry {
   reviewAsUnused: boolean;
   pendingCleanup: boolean;
   pendingReconciliation: boolean;
-  unreferencedSince: string | null;
 }
 
 export interface CloudMediaInventoryReport {
@@ -77,7 +74,6 @@ export interface CloudMediaCleanupCandidate {
   size: number;
   createdAt: string;
   updatedAt: string;
-  unreferencedSince: string;
 }
 
 export interface CloudMediaCleanupRequest {
@@ -464,8 +460,8 @@ async function listStorageFolder(
 /**
  * Read-only Storage inventory for the current authenticated user's private
  * folder. It unions local, remote, Recovery, Undo, active editor and cross-tab
- * lease references. It may update a bounded local-only grace ledger, but never
- * uploads, updates, moves or removes any Storage object.
+ * lease references. It never uploads, updates, moves or removes any Storage
+ * object.
  */
 export async function inspectCloudMediaRepository(): Promise<CloudMediaInventoryReport> {
   const issues: string[] = [];
@@ -516,40 +512,16 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     ...entry,
     pendingCleanup: pendingCleanupPaths.has(entry.path),
     pendingReconciliation: pendingReconciliationPaths.has(entry.path),
-    unreferencedSince: null,
   }));
 
-  // Start/continue a local 24-hour observation window only after a complete scan
-  // confirms that local and remote workspace baselines match. This is distinct
-  // from Storage created_at/updated_at: a long-lived object may have become
-  // orphaned only seconds ago. Any metadata, queue, revision or fingerprint
-  // change restarts the timer; incomplete scans never write cleanup eligibility.
-  if (scanComplete && remoteRevision !== null
-    && localFingerprint && localFingerprint === remoteFingerprint) {
-    try {
-      const graceKey = CLEANUP_GRACE_LEDGER_PREFIX + ownerId;
-      const previousLedger = window.localStorage.getItem(graceKey);
-      const grace = reconcileCloudMediaCleanupGraceLedger(
-        entries,
-        previousLedger,
-        { ownerId, remoteRevision, localFingerprint, remoteFingerprint },
-      );
-      if (grace.changed) window.localStorage.setItem(graceKey, grace.ledger);
-      entries = grace.entries;
-    } catch (cause) {
-      addIssue(issues, `无法安全记录云端附件的未引用观察期：${(cause as Error)?.message || '未知错误'}`);
-      scanComplete = false;
-      entries = entries.map((entry) => ({
-        ...entry,
-        reviewAsUnused: false,
-        unreferencedSince: null,
-      }));
-    }
-  } else {
+  // Unreferenced objects become eligible for manual review immediately after
+  // a complete scan confirms the same local/remote workspace baseline. The
+  // cleanup action still performs two fresh full scans and exact metadata checks.
+  if (!(scanComplete && remoteRevision !== null
+    && localFingerprint && localFingerprint === remoteFingerprint)) {
     entries = entries.map((entry) => ({
       ...entry,
       reviewAsUnused: false,
-      unreferencedSince: null,
     }));
   }
 
@@ -626,15 +598,14 @@ function assertCompleteSyncedCleanupReport(
 function sameCleanupCandidateSnapshot(
   expected: CloudMediaCleanupCandidate,
   actual: CloudMediaInventoryEntry | undefined,
-  now: number,
 ): actual is CloudMediaInventoryEntry {
   return Boolean(actual
-    && isEligibleCloudMediaCleanupCandidate(actual, now)
+    && isEligibleCloudMediaCleanupCandidate(actual)
     && isSameCloudMediaCleanupCandidate(expected, actual));
 }
 
 /**
- * Manually reclaim a single, explicitly confirmed batch of old orphan objects.
+ * Manually reclaim a single, explicitly confirmed batch of unreferenced objects.
  *
  * Safety protocol:
  * 1. Verify the caller is the same connected Auth user and the workspace is clean.
@@ -673,8 +644,8 @@ export async function cleanupCloudMediaCandidates(
   for (const candidate of candidates) {
     const normalized = normalizeOwnedStoragePath(ownerId, candidate?.path);
     if (!normalized || normalized !== candidate.path
-      || !sameCleanupCandidateSnapshot(candidate, firstEntries.get(normalized), Date.now())) {
-      throw new Error('初次扫描后，所选附件不再满足 24 小时未引用清理条件。请重新扫描。');
+      || !sameCleanupCandidateSnapshot(candidate, firstEntries.get(normalized))) {
+      throw new Error('初次复核发现所选附件已被引用、状态未知或对象信息发生变化。请重新扫描。');
     }
   }
 
@@ -685,7 +656,7 @@ export async function cleanupCloudMediaCandidates(
   assertCleanupCoordinator(ownerId, revision);
   const secondEntries = new Map(second.entries.map((entry) => [entry.path, entry] as const));
   for (const candidate of candidates) {
-    if (!sameCleanupCandidateSnapshot(candidate, secondEntries.get(candidate.path), Date.now())) {
+    if (!sameCleanupCandidateSnapshot(candidate, secondEntries.get(candidate.path))) {
       throw new Error('二次扫描发现所选附件已被引用、进入待核验队列或元数据发生变化。没有删除任何对象，请重新扫描。');
     }
   }
