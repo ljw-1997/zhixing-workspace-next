@@ -58,7 +58,9 @@ export async function requestPasswordReset(email: string): Promise<void> {
   }
   const client = await getSupabaseClient();
   if (!client) throw new Error('尚未配置 Supabase。');
-  const redirectTo = new URL(import.meta.env.BASE_URL || '/', window.location.origin).toString();
+  const redirect = new URL(import.meta.env.BASE_URL || '/', window.location.origin);
+  redirect.searchParams.set('zhixing_auth', 'recovery');
+  const redirectTo = redirect.toString();
   const { error } = await client.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
   if (error) throw error;
   // Supabase intentionally returns the same success shape whether or not the
