@@ -357,7 +357,7 @@ onBeforeUnmount(() => {
         <button type="button" aria-label="减少缩进" title="减少缩进" @mousedown.prevent @click="changeIndent(-1)">⇤−</button>
         <button type="button" aria-label="增加缩进" title="增加缩进" @mousedown.prevent @click="changeIndent(1)">⇥+</button>
         <button type="button" :class="{ active: toolbarPressed('bulletList') }" aria-label="项目符号列表" title="项目符号列表" @mousedown.prevent @click="toggleList('bulletList')">• 列表</button>
-        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="toggleList('orderedList')"">1. 列表</button>
+        <button type="button" :class="{ active: toolbarPressed('orderedList') }" aria-label="编号列表" title="编号列表" @mousedown.prevent @click="toggleList('orderedList')">1. 列表</button>
         <button type="button" :class="{ active: toolbarPressed('link') }" aria-label="插入链接" title="插入链接" @mousedown.prevent @click="insertLink">链</button>
         <button type="button" aria-label="插入表格" title="插入 3×3 表格" @mousedown.prevent @click="insertTable">▦ 表格</button>
         <button type="button" aria-label="插入分隔线" title="插入分隔线" @mousedown.prevent @click="run(() => editor?.chain().focus().setHorizontalRule().run())">―</button>
