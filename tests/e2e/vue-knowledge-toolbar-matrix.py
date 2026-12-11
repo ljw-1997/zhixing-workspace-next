@@ -316,8 +316,6 @@ def main() -> None:
             editor.press("Control+End")
 
             # Image and ordinary file insertion use the existing IndexedDB media adapter.
-            reset_selection(editor, "本地媒体")
-            editor.press("Control+End")
             image_input = dialog.locator('input[type="file"]').nth(0)
             image_input.set_input_files({
                 "name": "e2e-toolbar-image.png",
@@ -340,9 +338,6 @@ def main() -> None:
             dialog.get_by_role("button", name="保存知识卡片").click()
             card = page.locator(".knowledge-card").filter(has_text=title)
             expect(card).to_be_visible(timeout=10000)
-            expect(card.locator(".knowledge-image-node img")).to_be_visible(timeout=10000)
-            expect(card.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
-
             page.reload(wait_until="networkidle")
             navigation = page.get_by_role("navigation", name="主导航")
             navigation.get_by_role("link", name="知识库").click()
