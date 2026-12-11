@@ -83,7 +83,7 @@ test('cleanup has no elapsed-time retention or local grace ledger requirement', 
   assert.match(service, /localFingerprint && localFingerprint === remoteFingerprint/);
   assert.ok(utility.includes('entry.pendingReconciliation === false'));
   assert.ok(utility.includes('entry.reviewAsUnused !== true'));
-  assert.match(utility, /Date\\.parse/);
+  assert.ok(utility.includes('Date.parse'));
 });
 
 test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
