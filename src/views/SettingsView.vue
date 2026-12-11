@@ -77,17 +77,20 @@ const sourceLabels: Record<string, string> = {
 };
 const sourceLabel = computed(() => sourceLabels[store.source] || store.source);
 
-const resetPolicy = computed(() => getWorkspaceResetPolicy({
-  busy: busy.value || zipBusy.value,
-  legacyUpdateAvailable: store.legacyUpdateAvailable,
-  recoveryRequired: store.recoveryRequired,
-  remoteChanged: syncState.value.remoteChanged,
-  externalChange: syncState.value.externalChange,
-  autoPushInFlight: syncState.value.autoPushInFlight,
-  hasActiveDraft: hasActiveWorkspaceDraft(),
-  autoSyncEnabled: syncState.value.autoSyncEnabled,
-  remoteRevision: syncState.value.remoteRevision,
-}));
+function getCurrentResetPolicy() {
+  return getWorkspaceResetPolicy({
+    busy: busy.value || zipBusy.value,
+    legacyUpdateAvailable: store.legacyUpdateAvailable,
+    recoveryRequired: store.recoveryRequired,
+    remoteChanged: syncState.value.remoteChanged,
+    externalChange: syncState.value.externalChange,
+    autoPushInFlight: syncState.value.autoPushInFlight,
+    hasActiveDraft: hasActiveWorkspaceDraft(),
+    autoSyncEnabled: syncState.value.autoSyncEnabled,
+    remoteRevision: syncState.value.remoteRevision,
+  });
+}
+const resetPolicy = computed(getCurrentResetPolicy);
 
 
 watch(() => store.workspace.profileName, (value) => {
@@ -99,7 +102,7 @@ function clearMessages() { notice.value = ''; error.value = ''; }
 
 async function resetWorkspace() {
   clearMessages();
-  const policy = resetPolicy.value;
+  const policy = getCurrentResetPolicy();
   if (!policy.canReset) {
     error.value = policy.blockedReason;
     return;
@@ -112,7 +115,7 @@ async function resetWorkspace() {
   const confirmation = [
     '确定恢复初始数据吗？',
     '此操作会清空当前工作区中的日常记录、记账数据、知识卡片、资源收藏和个人称呼。',
-    '重置前的完整工作区会保存为本机 Recovery snapshot，以便恢复。',
+    '重置前的完整工作区会保存为本机恢复快照留档；这不是可下载的备份，也不能替代完整 ZIP 备份。',
     '已上传的图片和附件文件不会被本操作删除；未引用媒体仍需经过保护期和人工核查。',
     impact,
     '建议先导出完整 ZIP 备份。此操作不能通过普通撤销恢复。',
@@ -136,7 +139,7 @@ async function resetWorkspace() {
     remoteRevision.value = null;
     remoteUpdatedAt.value = '';
     notice.value = policy.willSyncToCloud
-      ? '工作区已重置。重置前的完整数据已保存为本机 Recovery snapshot；空工作区将按当前已确认的云端 revision 自动同步。附件原件未被删除。'
+      ? '工作区已重置。重置前的完整数据已保存为本机恢复快照；空工作区将按当前已确认的云端 revision 自动同步。附件原件未被删除。'
       : '此浏览器的工作区已重置。重置前的完整数据已保存为本机 Recovery snapshot；云端数据未被直接修改。附件原件未被删除。';
   } catch (cause) {
     error.value = (cause as Error).message || '工作区重置失败。';
