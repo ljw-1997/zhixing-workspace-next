@@ -49,13 +49,13 @@ test('cloud inventory itself remains read-only; deletion is isolated to the expl
   const cleanupStart = service.indexOf('export async function cleanupCloudMediaCandidates(');
   assert.ok(inventoryStart >= 0 && cleanupStart > inventoryStart);
   const inventoryService = service.slice(inventoryStart, cleanupStart);
-  assert.doesNotMatch(inventoryService, /\\.remove\\s*\\(/);
-  assert.doesNotMatch(inventoryService, /\\.upload\\s*\\(/);
-  assert.doesNotMatch(inventoryService, /\\.update\\s*\\(/);
-  assert.match(service, /client\\.storage\\.from\\(BUCKET\\)\\.remove\\(paths\\)/);
-  assert.match(component, /window\\.confirm/);
-  assert.doesNotMatch(component, /onMounted\\([^)]*cleanupCloudMedia/);
-  assert.doesNotMatch(component, /setInterval\\([^)]*cleanupCloudMedia/);
+  assert.doesNotMatch(inventoryService, /\.remove\s*\(/);
+  assert.doesNotMatch(inventoryService, /\.upload\s*\(/);
+  assert.doesNotMatch(inventoryService, /\.update\s*\(/);
+  assert.match(service, /client\.storage\.from\(BUCKET\)\.remove\(paths\)/);
+  assert.match(component, /window\.confirm/);
+  assert.doesNotMatch(component, /onMounted\([^)]*cleanupCloudMedia/);
+  assert.doesNotMatch(component, /setInterval\([^)]*cleanupCloudMedia/);
 });
 
 test('incomplete scans explicitly suppress unused-object classification', () => {
