@@ -329,6 +329,7 @@ export function reconcileCloudMediaCleanupGraceLedger(
       && prior.updatedAt === updatedAt
       && prior.pendingCleanup === entry.pendingCleanup
       && Number.isSafeInteger(priorFirstSeenAt)
+      && priorFirstSeenAt >= Math.max(Date.parse(createdAt), Date.parse(updatedAt))
       && priorFirstSeenAt <= currentTime);
     const firstSeenAt = signatureMatches ? priorFirstSeenAt : Math.floor(currentTime);
     nextEntries[path] = {
