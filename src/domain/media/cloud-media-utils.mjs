@@ -148,6 +148,72 @@ export function isSameCloudMediaCleanupCandidate(left, right) {
 export const LEGACY_PENDING_STORAGE_GC_PREFIX = 'embedded-learning-pending-storage-gc-v1:';
 
 /**
+ * Persist cloud Storage cleanup intent in the V21.2.10-compatible owner queue.
+ *
+ * This queue is only an intent ledger. Vue never executes it automatically:
+ * actual deletion remains behind the complete inventory, explicit confirmation,
+ * double-scan and post-delete verification pipeline.
+ */
+export function enqueueLegacyCleanupQueueReferences(storage, references) {
+  if (!storage || typeof storage.getItem !== 'function'
+    || typeof storage.setItem !== 'function' || typeof storage.removeItem !== 'function') {
+    throw new Error('Cloud cleanup queue storage is unavailable.');
+  }
+  if (!Array.isArray(references)) throw new Error('Cloud cleanup references must be an array.');
+
+  const grouped = new Map();
+  for (const reference of references) {
+    if (typeof reference !== 'string' || !/^supabase-storage:\/\/knowledge-media\//i.test(reference)) continue;
+    const match = reference.match(/^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(.+)$/i);
+    if (!match) throw new Error('Cloud cleanup reference is malformed; no queue entries were changed.');
+    const ownerId = match[1].toLowerCase();
+    const path = normalizeOwnedStoragePath(ownerId, ownerId + '/' + match[2]);
+    if (!path || path !== ownerId + '/' + match[2]) {
+      throw new Error('Cloud cleanup reference contains an unsafe Storage path; no queue entries were changed.');
+    }
+    if (!grouped.has(ownerId)) grouped.set(ownerId, new Set());
+    grouped.get(ownerId).add(path);
+  }
+
+  const pendingWrites = [];
+  let added = 0;
+  for (const [ownerId, nextPaths] of grouped) {
+    const key = LEGACY_PENDING_STORAGE_GC_PREFIX + ownerId;
+    const raw = storage.getItem(key);
+    let existing = [];
+    if (raw !== null) {
+      try { existing = JSON.parse(raw); }
+      catch { throw new Error('Cloud cleanup queue is not valid JSON; it was left unchanged.'); }
+      if (!Array.isArray(existing)) throw new Error('Cloud cleanup queue must be an array; it was left unchanged.');
+    }
+    const merged = new Set();
+    for (const item of existing) {
+      const value = typeof item === 'string'
+        ? item
+        : item && typeof item === 'object' && !Array.isArray(item) ? item.path : null;
+      const normalized = normalizeOwnedStoragePath(ownerId, value);
+      if (!normalized || normalized !== value) {
+        throw new Error('Cloud cleanup queue contains an invalid or foreign path; it was left unchanged.');
+      }
+      merged.add(normalized);
+    }
+    const before = merged.size;
+    nextPaths.forEach((path) => merged.add(path));
+    if (merged.size > 20_000) throw new Error('Cloud cleanup queue exceeds the 20,000-path safety limit.');
+    added += merged.size - before;
+    pendingWrites.push({ key, paths: [...merged] });
+  }
+
+  pendingWrites.forEach(({ key, paths }) => {
+    if (paths.length) storage.setItem(key, JSON.stringify(paths));
+    else storage.removeItem(key);
+  });
+  return { added, owners: pendingWrites.length };
+}
+
+
+
+/**
  * Remove only legacy GC intent paths whose objects were proven absent by a
  * complete post-delete Storage scan. The old queue is owner-scoped localStorage;
  * malformed data is left untouched and reported to the caller.
