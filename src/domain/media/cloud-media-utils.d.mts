@@ -59,7 +59,7 @@ export function isEligibleCloudMediaCleanupCandidate(
 export function selectCloudMediaCleanupBatch(
   entries: CloudMediaInventoryEntry[],
   now?: number,
-): Array<Pick<CloudMediaInventoryEntry, 'path' | 'size' | 'createdAt' | 'updatedAt' | 'unreferencedSince'>>;
+): Array<Pick<CloudMediaInventoryEntry, 'path' | 'size' | 'createdAt' | 'updatedAt'> & { unreferencedSince: string }>; 
 
 export function isSameCloudMediaCleanupCandidate(
   left: Partial<CloudMediaInventoryEntry> | null | undefined,
