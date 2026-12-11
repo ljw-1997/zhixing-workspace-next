@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import type { WorkspaceV5 } from '../domain/workspace/types';
 import { getSupabaseClient } from '../infrastructure/supabase/client';
 import { collectWorkspaceMediaReferences } from '../domain/workspace/workspace-normalizer.mjs';
+import { validateNewPassword } from '../domain/auth/auth-utils.mjs';
 
 const TABLE = 'embedded_learning_workspaces';
 
@@ -39,6 +40,34 @@ export async function signUpWithPassword(email: string, password: string): Promi
   const { data, error } = await client.auth.signUp({ email, password });
   if (error) throw error;
   return { user: data.user, needsEmailConfirmation: !data.session };
+}
+
+/**
+ * Sends the recovery email. Supabase Auth must allow the app's base URL as a
+ * redirect target in Authentication > URL Configuration.
+ */
+export async function resetPasswordForEmail(email: string): Promise<void> {
+  const normalizedEmail = String(email || '').trim();
+  if (!normalizedEmail) throw new Error('请先填写注册邮箱。');
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  if (typeof window === 'undefined') throw new Error('密码重置只能在浏览器中发起。');
+  const redirectTo = window.location.origin + window.location.pathname;
+  const { error } = await client.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+  if (error) throw error;
+}
+
+/**
+ * Updates the password only with a valid Supabase recovery session.
+ */
+export async function updateRecoveredPassword(value: string): Promise<User> {
+  const password = validateNewPassword(value);
+  const client = await getSupabaseClient();
+  if (!client) throw new Error('尚未配置 Supabase。');
+  const { data, error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+  if (!data.user) throw new Error('密码更新成功，但未能读取当前用户。请重新登录确认。');
+  return data.user;
 }
 
 export async function signOut(): Promise<void> {
