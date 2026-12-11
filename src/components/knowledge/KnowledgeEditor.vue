@@ -118,8 +118,18 @@ function setAlignment(value: string) {
   run(() => {
     const current = editor.value;
     if (!current) return;
+    const chain = current.chain().focus();
+    if (current.isActive('bulletList') || current.isActive('orderedList')) {
+      const listType = current.isActive('bulletList') ? 'bulletList' : 'orderedList';
+      chain
+        .updateAttributes(listType, { textAlign: value })
+        .updateAttributes('listItem', { textAlign: value })
+        .updateAttributes('paragraph', { textAlign: value })
+        .run();
+      return;
+    }
     const target = current.isActive('heading') ? 'heading' : 'paragraph';
-    current.chain().focus().updateAttributes(target, { textAlign: value }).run();
+    chain.updateAttributes(target, { textAlign: value }).run();
   });
 }
 function changeIndent(delta: number) {
