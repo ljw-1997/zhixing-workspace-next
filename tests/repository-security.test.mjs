@@ -33,7 +33,7 @@ test('legacy compatibility app rejects privileged keys in both saved and submitt
   const helper = await read('../public/legacy/public-key.js');
   const syncClient = await read('../public/legacy/sync-client.js');
   const html = await read('../public/legacy/index.html');
-  const sandbox = { window: { atob } };
+  const sandbox = { window: { atob }, TextDecoder };
   vm.runInNewContext(helper, sandbox);
 
   const isPublic = sandbox.window.ZhixingPublicKey.isPublicSupabaseKey;
