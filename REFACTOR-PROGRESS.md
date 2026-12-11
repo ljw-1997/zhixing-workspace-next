@@ -4,7 +4,7 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成主线基线：`main @ fd9200c645bcc81625b34fe6e635021601093a34`（PR #44 首页功能等价性补齐合并后）
+最近已完成业务代码基线：`main @ fd9200c645bcc81625b34fe6e635021601093a34`（PR #44 首页功能等价性补齐；其后 PR #45 仅归档进度文档）
 本轮开始主线：`main @ 15b92a346cf918947de9edf87a6d8c5db67ffac5`
 本轮完成批次：PR #44 首页功能等价性补齐（最终 PR Run #188 success；合并后 Pages Run #189 build/deploy success）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
@@ -268,7 +268,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - Run #187 与最终 Run #188：TypeScript、Node/Vitest、旧版 Node、生产构建、旧版 Chromium、Vue workspace/dashboard/records-calendar/global-search/profile-preference/knowledge toolbar 全部 success。
 - 本批未修改 Supabase 生产 Auth/RLS/Bucket/Edge Function、生产用户数据、Storage 对象、Workspace V5 Schema 或旧版 runtime；CI E2E bundle 清空 Supabase URL / Publishable Key，并断言无 Supabase 请求。
 - 本批为页面/本地工作区等价性证据，不代表真实 Auth/RLS、多用户隔离、云端同步或跨设备首页数据刷新已完成。
-- PR：[ #44 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/44) 已合并；merge commit / 当前 `main` HEAD：`fd9200c645bcc81625b34fe6e635021601093a34`，已核对 PR 的 merge commit 与主线 commit 一致。
+- PR：[ #44 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/44) 已合并；merge commit：`fd9200c645bcc81625b34fe6e635021601093a34`，已核对 PR merge commit 与该批应用代码合并提交一致。
 - 合并后 GitHub Pages [Run #189](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48809471532)：build success、deploy success。
 
 ## 13. 每次继续的执行门槛
