@@ -685,7 +685,7 @@ onMounted(async () => {
     <section class="panel panel-subtle">
       <div class="panel-heading"><div><p class="eyebrow">WORKSPACE RESET</p><h2>恢复初始数据</h2></div><span class="pill pill-muted">需二次确认</span></div>
       <p class="muted">清空此工作区中的日常记录、记账、知识卡片、资源收藏及个人显示偏好。重置前会通过现有数据迁移事务，把完整旧工作区保存到本机 Recovery snapshot。</p>
-      <p class="small-note">图片和附件二进制不会随工作区重置而删除。它们会保留在本地媒体库或私有 Storage 中，之后只能通过媒体资产盘点与 24 小时保护期后的人工清理处理，避免误删仍被旧快照或其他设备使用的文件。</p>
+      <p class="small-note">图片和附件二进制不会因工作区重置立即删除。回收程序会先检查当前工作区、Recovery snapshot、撤销队列、活动编辑器和跨标签页媒体租约；本地孤儿附件在 60 秒宽限和完整引用核验后安全回收。云端 Storage 对象只进入待清理队列，仍需在媒体资产盘点中经完整扫描与人工确认后清理。</p>
       <p v-if="resetPolicy.willSyncToCloud" class="inline-warning">当前已启用自动同步。确认重置后，空工作区会通过 revision compare-and-swap 推送到当前账号云端，并影响其他已登录设备。</p>
       <p v-else class="small-note">当前没有可用的云端自动推送基线；本次重置只影响此浏览器，不会直接删除云端工作区。</p>
       <p v-if="!resetPolicy.canReset" class="inline-warning">{{ resetPolicy.blockedReason }}</p>
