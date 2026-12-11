@@ -24,6 +24,8 @@ import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.m
 import {
   acknowledgeExternalWorkspaceImport,
   acknowledgeLocalWorkspacePush,
+  beginManualWorkspaceSync,
+  endManualWorkspaceSync,
   acknowledgeRemoteWorkspace,
   hasActiveWorkspaceDraft,
   markRemoteRevisionReviewed,
@@ -277,6 +279,10 @@ async function logout() {
 }
 
 async function inspectRemote() {
+  if (syncState.value.autoPushInFlight) {
+    error.value = '自动推送正在进行，请完成后再读取云端版本。';
+    return;
+  }
   clearMessages(); busy.value = true;
   try {
     const remote = await fetchRemoteWorkspace();
@@ -315,6 +321,10 @@ async function pullRemote() {
     return;
   }
   if (!window.confirm('确定用云端工作区替换当前本地工作区？恢复前会先检查并迁移云端旧版附件引用；若本地缺少 IndexedDB 附件原件或云端 revision 变化，恢复会取消。成功时会保留本地 Recovery snapshot。')) return;
+  if (!beginManualWorkspaceSync()) {
+    error.value = '自动推送正在进行，请稍后再执行云端恢复。';
+    return;
+  }
   clearMessages(); busy.value = true;
   try {
     const baseline = await getWorkspaceRow();
@@ -380,7 +390,10 @@ async function pullRemote() {
       ? `云端工作区已应用到本地（revision ${restoreRevision}）。${mediaSummary}云端旧附件引用已通过 revision CAS 迁移；本地替换前版本已保存为 Recovery snapshot。`
       : `云端工作区已应用到本地（revision ${restoreRevision}）。替换前的本地状态已保存为 Recovery snapshot。`;
   } catch (cause) { error.value = (cause as Error).message; }
-  finally { busy.value = false; }
+  finally {
+    endManualWorkspaceSync();
+    busy.value = false;
+  }
 }
 
 async function pushLocal() {
@@ -397,6 +410,10 @@ async function pushLocal() {
     return;
   }
   if (!window.confirm(`将当前本地工作区推送到云端？使用 revision ${remoteRevision.value} 做并发校验；如果云端已变化，本次操作会拒绝覆盖。`)) return;
+  if (!beginManualWorkspaceSync()) {
+    error.value = '自动推送正在进行，请等待当前提交完成后再执行手动推送。';
+    return;
+  }
   clearMessages(); busy.value = true;
   try {
     const snapshot = structuredClone(store.workspace);
@@ -437,7 +454,10 @@ async function pushLocal() {
         : `云端已确认 revision ${result.revision}，但本地媒体引用尚未替换；本地数据与附件原件均已保留。请重新读取云端版本后再同步。${localRewriteError ? '原因：' + localRewriteError : ''}${reconciliationWarning}`;
     }
   } catch (cause) { error.value = (cause as Error).message; }
-  finally { busy.value = false; }
+  finally {
+    endManualWorkspaceSync();
+    busy.value = false;
+  }
 }
 
 async function exportBackup() {
@@ -675,14 +695,14 @@ onMounted(async () => {
     </section>
 
     <section v-if="signedIn" class="panel">
-      <div class="panel-heading"><div><p class="eyebrow">REVISION CONTROL</p><h2>多设备同步</h2></div><span class="pill pill-green">乐观并发保护</span></div>
+      <div class="panel-heading"><div><p class="eyebrow">REVISION CONTROL</p><h2>多设备同步</h2></div><span class="pill" :class="syncState.autoSyncEnabled ? 'pill-green' : 'pill-muted'">{{ syncState.autoPushInFlight ? '正在自动推送' : syncState.autoSyncEnabled ? '自动同步已启用' : '等待首次确认 / 冲突处理' }}</span></div>
       <div class="sync-state"><div><span>当前已检查的云端 revision</span><strong>{{ remoteRevision === null ? '尚未读取' : remoteRevision }}</strong></div><div><span>云端更新时间</span><strong>{{ formatDate(remoteUpdatedAt) }}</strong></div></div>
-      <div class="button-row"><button class="button button-secondary" :disabled="busy" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || remoteRevision === null || syncState.remoteChanged || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="pushLocal">推送本地到云端</button><button class="button button-danger-ghost" :disabled="busy || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
+      <div class="button-row"><button class="button button-secondary" :disabled="busy || syncState.autoPushInFlight" @click="inspectRemote">读取云端版本</button><button class="button button-primary" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || syncState.remoteChanged || syncState.externalChange || store.legacyUpdateAvailable || store.recoveryRequired" @click="pushLocal">手动推送本地</button><button class="button button-danger-ghost" :disabled="busy || syncState.autoPushInFlight || remoteRevision === null || remoteRevision === 0" @click="pullRemote">用云端替换本地</button></div>
       <p class="muted">{{ syncState.message }}</p>
       <p v-if="syncState.externalChange" class="inline-warning">检测到其他标签页或旧版工作台的数据更新。当前页面已暂停保存，先导入最新共享快照再继续。</p>
       <p v-if="syncState.remoteChanged" class="inline-warning">云端 revision 已变化，之前读取的版本已失效。请重新读取并比较，系统不会自动覆盖。</p>
       <p class="small-note">连接状态：{{ syncState.connection }}；最近检查：{{ formatDate(syncState.lastCheckedAt) }}。Realtime 断开时使用 20 秒只读 revision 轮询，并以指数退避重连。</p>
-      <p class="small-note">不会自动双向覆盖。推送必须基于已读取 revision，并会在网络暂时失败时进行有限重试；每次写入仍使用 revision compare-and-swap。拉取时再次验证本地指纹，并原子保存恢复快照。</p>
+      <p class="small-note">首次迁移到空云端仍需手动确认；本地与云端已建立一致基线后，日常保存会在约 850 毫秒后自动上传。自动上传前会先准备并校验媒体二进制，再以 revision compare-and-swap 提交工作区；网络暂时失败会按指数退避重试（最长 5 分钟）。发现其他设备新版本、冲突、跨标签页更新、未保存草稿或恢复保护时，自动推送会暂停，不会自动覆盖。</p>
       <p class="small-note">登录与数据隔离依赖 Supabase Auth、PostgreSQL RLS 和私有 Storage Bucket。Realtime 仅通知状态变化，不触发自动覆盖。</p>
     </section>
 
