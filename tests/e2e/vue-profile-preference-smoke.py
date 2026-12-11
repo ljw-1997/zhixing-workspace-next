@@ -30,7 +30,9 @@ def open_settings(page):
     navigation.get_by_role("link", name="设置与数据").click()
     settings = page.locator(".settings-page")
     expect(settings).to_be_visible(timeout=10000)
-    preferences = settings.locator(".panel").filter(has_text="个人显示偏好")
+    preferences = settings.locator("section.panel").filter(
+        has=page.get_by_role("heading", name="个人显示偏好", exact=True)
+    )
     expect(preferences).to_be_visible()
     return settings, preferences
 
