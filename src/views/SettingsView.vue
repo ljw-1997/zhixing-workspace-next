@@ -24,6 +24,7 @@ import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.m
 import { getWorkspaceResetPolicy } from '../domain/workspace/reset-policy.mjs';
 import {
   acknowledgeExternalWorkspaceImport,
+  acknowledgeWorkspaceReset,
   acknowledgeLocalWorkspacePush,
   beginManualWorkspaceSync,
   endManualWorkspaceSync,
@@ -135,7 +136,7 @@ async function resetWorkspace() {
     // The store uses IndexedDB fingerprint compare-and-swap and records the old
     // workspace in the Recovery table in the same transaction.
     await store.resetWorkspace(baseline.fingerprint);
-    acknowledgeExternalWorkspaceImport();
+    acknowledgeWorkspaceReset();
     remoteRevision.value = null;
     remoteUpdatedAt.value = '';
     notice.value = policy.willSyncToCloud
