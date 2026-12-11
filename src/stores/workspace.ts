@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { WorkspaceV5, DailyRecord, ResourceItem, KnowledgeNote, RecordDomain, LedgerCategory, LedgerItem, LedgerPerson, LedgerTransaction, LedgerType } from '../domain/workspace/types';
-import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+import { defaultWorkspace, LEGACY_STORAGE_KEY, normalizeWorkspace, parseWorkspaceBackup, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { normalizeRecordInput } from '../domain/records/record-utils.mjs';
 import { normalizeLedgerCategoryInput, normalizeLedgerItemInput, normalizeLedgerPersonName, normalizeLedgerTransactionInput } from '../domain/ledger/ledger-utils.mjs';
 import { findDuplicateResource, normalizeResourceInput } from '../domain/resources/resource-utils.mjs';
@@ -397,6 +397,43 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       error.value = (cause as Error).message;
       throw cause;
     } finally { loading.value = false; }
+  }
+
+  async function restoreJsonFromRecovery(text: string): Promise<void> {
+    if (!initialized.value) await init();
+    if (!initialized.value) throw new Error(error.value || '工作区初始化失败。');
+    if (!recoveryRequired.value) throw new Error('当前工作区不处于数据恢复保护模式。');
+    if (loading.value) throw new Error('工作区当前正在执行其他数据操作，请稍后重试。');
+
+    loading.value = true;
+    error.value = '';
+    const previousWorkspace = workspace.value;
+    try {
+      const candidate = parseWorkspaceBackup(text) as WorkspaceV5;
+      const baseline = await getWorkspaceRow();
+      const row = await replaceWorkspaceIfFingerprint(
+        candidate,
+        'json-import',
+        baseline?.fingerprint ?? null,
+        '在恢复保护模式下导入 JSON 备份之前的自动 Recovery snapshot',
+      );
+      updateFromRow(row);
+      legacyUpdateAvailable.value = false;
+      recoveryRequired.value = false;
+      mirrorLegacyWorkspace(row.state);
+      reconcileRemovedWorkspaceMedia(previousWorkspace, row.state);
+      recordUndoItems.value = [];
+      undoTimers.forEach((timer) => clearTimeout(timer));
+      undoTimers.clear();
+      persistUndoQueue([]);
+      clearResourceUndoQueue();
+      clearKnowledgeUndoQueue();
+    } catch (cause) {
+      error.value = (cause as Error).message || '恢复模式下导入 JSON 失败。';
+      throw cause;
+    } finally {
+      loading.value = false;
+    }
   }
 
   async function resetDamagedWorkspace(originalExported: boolean): Promise<void> {
@@ -1119,7 +1156,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     workspace, initialized, loading, error, recoveryRequired, legacyUpdateAvailable,
     source, lastUpdatedAt, legacyMirrorError, counts, recordUndoItems, resourceUndoItems, knowledgeUndoItems,
-    init, refreshFromLegacy, importJson, resetWorkspace, resetDamagedWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
+    init, refreshFromLegacy, importJson, restoreJsonFromRecovery, resetWorkspace, resetDamagedWorkspace, applyRemote, applyMediaReferenceRewrite, markExternalWorkspaceUpdate, restoreFromFullZip, updateProfileName,
     createRecord, updateRecord, deleteRecord, undoDeleteRecord,
     createResource, updateResource, deleteResource, undoDeleteResource,
     createKnowledgeNote, updateKnowledgeNote, deleteKnowledgeNote, undoDeleteKnowledgeNote,
