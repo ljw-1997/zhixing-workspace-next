@@ -81,12 +81,25 @@ def main() -> None:
 
             page.reload(wait_until="networkidle")
             expect(page.locator(".records-intro h2")).to_have_text("日常记录", timeout=10000)
-            expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_be_visible(timeout=10000)
+            persisted_row = page.locator(".records-day-item").filter(has_text=edited_title)
+            expect(persisted_row).to_be_visible(timeout=10000)
+
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.get_by_role("button", name="立即永久删除").click()
+            expect(persisted_row).to_be_visible()
+            expect(page.locator(".records-undo-toast")).to_be_visible()
+
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.get_by_role("button", name="立即永久删除").click()
+            expect(persisted_row).to_have_count(0)
+            expect(page.locator(".records-undo-toast")).to_have_count(0)
+            page.reload(wait_until="networkidle")
+            expect(page.locator(".records-day-item").filter(has_text=edited_title)).to_have_count(0)
 
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records create/edit/delete-undo and IndexedDB persistence.")
+            print("PASS: Vue daily records create/edit/delete-undo, immediate-finalize confirmation/cancellation, and IndexedDB persistence.")
         finally:
             context.close()
             browser.close()
