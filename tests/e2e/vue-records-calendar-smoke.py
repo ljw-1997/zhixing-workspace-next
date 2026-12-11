@@ -2,7 +2,7 @@
 """Calendar, date selection, domain filtering and persistence acceptance for Vue records."""
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
 from urllib.error import URLError
 from urllib.request import urlopen
 
