@@ -675,6 +675,6 @@ onMounted(async () => {
 
     <div v-if="notice" class="notice-panel" role="status">{{ notice }}</div>
     <div v-if="error" class="error-panel" role="alert">{{ error }}</div>
-    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点、完整 ZIP 备份/恢复及 Sync Coordinator。历史媒体自动垃圾回收、Supabase Storage 孤儿对象清理/重试仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
+    <section class="panel panel-subtle"><h3>功能迁移状态</h3><p>新版已接管日常记录、记账、资源收藏、知识库、媒体资产盘点、完整 ZIP 备份/恢复、同步协调器，以及带 24 小时保护期和双重扫描的人工分批媒体清理。历史媒体自动垃圾回收队列/离线重试和自动媒体同步仍由完整旧版工作台承接；旧版文件保留作为兼容与应急入口。</p><a :href="legacyHref">打开 V21.2.10 完整旧版工作台 ↗</a></section>
   </div>
 </template>
