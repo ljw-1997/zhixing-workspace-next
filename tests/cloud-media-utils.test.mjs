@@ -97,3 +97,69 @@ test('invalid owner paths, duplicate paths and invalid sizes fail closed', () =>
     objects: [], referenceCounts: {}, scanComplete: true,
   }));
 });
+
+
+import {
+  CLOUD_MEDIA_CLEANUP_GRACE_MS,
+  MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE,
+  isEligibleCloudMediaCleanupCandidate,
+  isSameCloudMediaCleanupCandidate,
+  selectCloudMediaCleanupBatch,
+} from '../src/domain/media/cloud-media-utils.mjs';
+
+const cleanupNow = Date.parse('2026-12-11T12:00:00.000Z');
+const oldCleanupEntry = (extra = {}) => ({
+  path: `${OWNER}/old-attachment.pdf`,
+  size: 4096,
+  createdAt: '2026-12-09T00:00:00.000Z',
+  updatedAt: '2026-12-09T00:00:00.000Z',
+  referenced: false,
+  referenceCount: 0,
+  reviewAsUnused: true,
+  pendingCleanup: false,
+  pendingReconciliation: false,
+  ...extra,
+});
+
+test('manual cleanup requires a complete, old, unreferenced and unqueued object', () => {
+  assert.equal(CLOUD_MEDIA_CLEANUP_GRACE_MS, 24 * 60 * 60 * 1000);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry(), cleanupNow), true);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenced: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ reviewAsUnused: false }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingReconciliation: true }), cleanupNow), false);
+});
+
+test('manual cleanup fails closed for missing, malformed, future or too-recent timestamps', () => {
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ createdAt: '' }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ updatedAt: 'invalid' }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({
+    updatedAt: '2026-12-11T11:30:00.000Z',
+  }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({
+    updatedAt: '2026-12-12T00:00:00.000Z',
+  }), cleanupNow), false);
+});
+
+test('cleanup batches are capped at 100 and preserve Storage identity metadata', () => {
+  const entries = Array.from({ length: 125 }, (_, index) => oldCleanupEntry({
+    path: `${OWNER}/old-${index}.pdf`,
+  }));
+  const batch = selectCloudMediaCleanupBatch(entries, cleanupNow);
+  assert.equal(MAX_CLOUD_MEDIA_CLEANUP_BATCH_SIZE, 100);
+  assert.equal(batch.length, 100);
+  assert.deepEqual(batch[0], {
+    path: entries[0].path,
+    size: entries[0].size,
+    createdAt: entries[0].createdAt,
+    updatedAt: entries[0].updatedAt,
+  });
+});
+
+test('a candidate cannot be re-used after any Storage identity metadata changes', () => {
+  const candidate = oldCleanupEntry();
+  assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate }), true);
+  assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, size: 4097 }), false);
+  assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, updatedAt: '2026-12-10T00:00:00.000Z' }), false);
+  assert.equal(isSameCloudMediaCleanupCandidate(candidate, null), false);
+});
