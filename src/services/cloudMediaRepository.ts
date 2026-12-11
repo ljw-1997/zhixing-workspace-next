@@ -645,14 +645,15 @@ export async function cleanupCloudMediaCandidates(
     }
   }
 
-  const [client, auth] = await Promise.all([
-    getSupabaseClient(),
-    getSignedInUserForCleanup(),
-  ]);
+  const client = await getSupabaseClient();
   if (!client || !client.storage || typeof client.storage.from !== 'function') {
     throw new Error('Supabase Storage API 当前不可用。');
   }
-  if (auth.toLowerCase() !== ownerId) throw new Error('登录账号在清理过程中发生变化，已停止。');
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user || authData.user.id.toLowerCase() !== ownerId) {
+    throw new Error('登录账号在清理过程中发生变化，已停止。');
+  }
   const [localRow, remote] = await Promise.all([getWorkspaceRow(), fetchRemoteWorkspace()]);
   if (!localRow || localRow.fingerprint !== request.localFingerprint
     || !remote || remote.user_id.toLowerCase() !== ownerId
@@ -687,11 +688,3 @@ export async function cleanupCloudMediaCandidates(
   };
 }
 
-async function getSignedInUserForCleanup(): Promise<string> {
-  const client = await getSupabaseClient();
-  if (!client) throw new Error('尚未配置 Supabase。');
-  const { data, error } = await client.auth.getUser();
-  if (error) throw error;
-  if (!data.user?.id) throw new Error('请先登录有效的 Supabase 账号。');
-  return data.user.id;
-}
