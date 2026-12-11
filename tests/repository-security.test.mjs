@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 import { isPublicSupabaseKey } from '../src/infrastructure/supabase/public-key.mjs';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
@@ -24,6 +25,33 @@ test('Supabase public config accepts publishable and anon keys but rejects privi
   assert.equal(isPublicSupabaseKey('sb_secret_do-not-accept'), false);
   assert.equal(isPublicSupabaseKey('eyJ.invalid.signature'), false);
   assert.equal(isPublicSupabaseKey(''), false);
+});
+
+
+
+test('legacy compatibility app rejects privileged keys in both saved and submitted config', async () => {
+  const helper = await read('../public/legacy/public-key.js');
+  const syncClient = await read('../public/legacy/sync-client.js');
+  const html = await read('../public/legacy/index.html');
+  const sandbox = { window: { atob } };
+  vm.runInNewContext(helper, sandbox);
+
+  const isPublic = sandbox.window.ZhixingPublicKey.isPublicSupabaseKey;
+  assert.equal(isPublic('sb_publishable_example-key'), true);
+  assert.equal(isPublic(makeJwt({ role: 'anon' })), true);
+  assert.equal(isPublic(makeJwt({ role: 'service_role' })), false);
+  assert.equal(isPublic(makeJwt({ role: 'authenticated' })), false);
+  assert.equal(isPublic(makeJwt({ sub: 'no-role-claim' })), false);
+  assert.equal(isPublic('sb_secret_do-not-accept'), false);
+  assert.equal(isPublic('eyJ.invalid.signature'), false);
+
+  assert.match(syncClient, /candidateKey/);
+  assert.match(syncClient, /isPublicSupabaseKey\(candidateKey\)/);
+  assert.match(syncClient, /if \(!isPublicSupabaseKey\(publishableKey\)\)/);
+  assert.ok(
+    html.indexOf('./public-key.js') < html.indexOf('./sync-client.js'),
+    'legacy key validator must load before the sync client',
+  );
 });
 
 test('cloud writes use revision compare-and-swap and never blind overwrite', async () => {
