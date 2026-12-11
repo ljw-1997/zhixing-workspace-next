@@ -262,10 +262,79 @@ def main() -> None:
             resource_notice.get_by_role("button", name="撤销删除").click()
             expect(page.locator(".resource-tile").filter(has_text=edited_resource_title)).to_be_visible(timeout=10000)
 
+            # Knowledge: verify creating/editing rich-text notes, category/search filters,
+            # persisted formatting, and delete/undo without touching remote media services.
+            navigation.get_by_role("link", name="知识库").click()
+            expect(page.locator(".knowledge-page .page-intro h2")).to_have_text("我的知识库")
+
+            knowledge_title = "E2E 知识卡片 - 项目复盘"
+            edited_knowledge_title = "E2E 知识卡片 - 已更新复盘"
+            knowledge_category = "E2E 测试分类"
+            knowledge_body = "知识库 E2E 正文：验证富文本格式和本地保存。"
+            page.locator(".knowledge-page .page-intro button").click()
+            knowledge_dialog = page.get_by_role("dialog", name="新增知识卡片")
+            expect(knowledge_dialog).to_be_visible()
+            knowledge_dialog.locator(".knowledge-edit-form input").nth(0).fill(knowledge_title)
+            knowledge_dialog.locator(".knowledge-edit-form input").nth(1).fill(knowledge_category)
+            knowledge_editor = knowledge_dialog.locator('.knowledge-editor-surface[role="textbox"]')
+            knowledge_editor.fill(knowledge_body)
+            knowledge_editor.press("Control+A")
+            knowledge_dialog.get_by_role("button", name="加粗").click()
+            expect(knowledge_editor.locator("strong")).to_contain_text(knowledge_body)
+            knowledge_dialog.get_by_role("button", name="保存知识卡片").click()
+
+            knowledge_card = page.locator(".knowledge-card").filter(has_text=knowledge_title)
+            expect(knowledge_card).to_be_visible(timeout=10000)
+            expect(knowledge_card).to_contain_text(knowledge_category)
+
+            # Category and full-text search use the saved note metadata and excerpt.
+            knowledge_categories = page.get_by_role("group", name="知识卡片分类筛选")
+            knowledge_categories.get_by_role("button").filter(has_text=knowledge_category).click()
+            expect(knowledge_card).to_be_visible()
+            page.locator('input[aria-label="搜索知识卡片"]').fill("富文本格式")
+            expect(knowledge_card).to_be_visible()
+            page.locator('input[aria-label="搜索知识卡片"]').fill("")
+
+            # Confirm the saved detail renders rich text, not only the card excerpt.
+            knowledge_card.locator(".knowledge-card-open").click()
+            knowledge_detail = page.get_by_role("dialog", name="知识卡片详情")
+            expect(knowledge_detail).to_be_visible()
+            detail_editor = knowledge_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+            expect(detail_editor.locator("strong")).to_contain_text(knowledge_body)
+            knowledge_detail.locator(".knowledge-detail-actions .button-secondary").click()
+
+            # Edit only metadata; the expected-note snapshot must preserve formatted content.
+            knowledge_card = page.locator(".knowledge-card").filter(has_text=knowledge_title)
+            knowledge_card.locator(".knowledge-card-actions").get_by_role("button", name="编辑").click()
+            edit_knowledge_dialog = page.get_by_role("dialog", name="编辑知识卡片")
+            expect(edit_knowledge_dialog).to_be_visible()
+            edit_knowledge_dialog.locator(".knowledge-edit-form input").nth(0).fill(edited_knowledge_title)
+            edit_knowledge_dialog.get_by_role("button", name="保存知识卡片").click()
+            knowledge_card = page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+            expect(knowledge_card).to_be_visible(timeout=10000)
+            expect(page.locator(".knowledge-card").filter(has_text=knowledge_title)).to_have_count(0)
+
+            # Full reload must preserve the edited note and rich-text markup in IndexedDB.
+            page.reload(wait_until="networkidle")
+            expect(page.locator(".knowledge-page .page-intro h2")).to_have_text("我的知识库", timeout=10000)
+            knowledge_card = page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)
+            expect(knowledge_card).to_be_visible(timeout=10000)
+            knowledge_card.locator(".knowledge-card-open").click()
+            knowledge_detail = page.get_by_role("dialog", name="知识卡片详情")
+            detail_editor = knowledge_detail.locator(".knowledge-detail-body .knowledge-editor-surface")
+            expect(detail_editor.locator("strong")).to_contain_text(knowledge_body)
+            page.once("dialog", lambda dialog: dialog.accept())
+            knowledge_detail.get_by_role("button", name="删除卡片").click()
+            expect(page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)).to_have_count(0)
+            knowledge_undo = page.locator(".knowledge-undo-panel")
+            expect(knowledge_undo).to_be_visible()
+            knowledge_undo.get_by_role("button", name="撤销删除").click()
+            expect(page.locator(".knowledge-card").filter(has_text=edited_knowledge_title)).to_be_visible(timeout=10000)
+
             if page_errors:
                 raise AssertionError("Unhandled browser page errors:\n" + "\n".join(page_errors))
 
-            print("PASS: Vue daily records, ledger expense entry, and resource create/edit/validation/filter/delete-undo browser acceptance.")
+            print("PASS: Vue daily records, ledger, resources, and knowledge rich-text create/edit/search/persistence/delete-undo browser acceptance.")
         finally:
             context.close()
             browser.close()
