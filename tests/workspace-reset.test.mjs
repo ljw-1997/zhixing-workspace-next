@@ -71,7 +71,7 @@ test('the reset UI uses the atomic JSON import path and serializes against autom
   assert.match(settings, /finally \{[\s\S]*endManualWorkspaceSync\(\)/);
   assert.match(settings, /window\.confirm\(confirmation\)/);
   assert.match(settings, /空工作区会在同步保护检查通过后自动推送/);
-  assert.match(settings, /已上传的图片和附件文件不会被本操作删除/);
+  assert.match(settings, /本次重置不会立即删除附件原件/);
   assert.match(normalizer, /profileName: '朋友'/);
   assert.match(normalizer, /ledgerCategories: DEFAULT_CATEGORIES/);
   assert.match(coordinator, /revision compare-and-swap/);
