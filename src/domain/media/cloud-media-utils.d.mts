@@ -59,7 +59,7 @@ export function selectCloudMediaCleanupBatch(
 export function isSameCloudMediaCleanupCandidate(
   left: Partial<CloudMediaInventoryEntry> | null | undefined,
   right: Partial<CloudMediaInventoryEntry> | null | undefined,
-);
+): boolean;
 
 export const LEGACY_PENDING_STORAGE_GC_PREFIX: 'embedded-learning-pending-storage-gc-v1:';
 
