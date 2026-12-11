@@ -5,14 +5,18 @@ import { readFile } from 'node:fs/promises';
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('password reset uses Supabase recovery session and an app-base redirect', async () => {
-  const [service, coordinator, app, settings] = await Promise.all([
+  const [service, coordinator, app, settings, client] = await Promise.all([
     read('../src/services/supabaseWorkspaceService.ts'),
     read('../src/services/workspaceSyncCoordinator.ts'),
     read('../src/App.vue'),
     read('../src/views/SettingsView.vue'),
+    read('../src/infrastructure/supabase/client.ts'),
   ]);
   assert.match(service, /resetPasswordForEmail\(normalizedEmail, \{ redirectTo \}\)/);
   assert.match(service, /new URL\(import\.meta\.env\.BASE_URL/);
+  assert.match(service, /searchParams\.set\('zhixing_auth', 'recovery'\)/);
+  assert.match(client, /flowType: 'pkce'/);
+  assert.match(app, /markPasswordRecoveryStarted/);
   assert.match(service, /auth\.updateUser\(\{ password: value \}\)/);
   assert.match(service, /auth\.getUser\(\)/);
   assert.match(coordinator, /event === 'PASSWORD_RECOVERY'/);
