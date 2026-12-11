@@ -13,6 +13,7 @@ import {
   buildOwnedStoragePath,
   collectRichMediaReferenceCandidates,
   normalizeOwnedStoragePath,
+  removeVerifiedLegacyCleanupQueuePaths,
   summarizeCloudMediaInventory,
 } from '../domain/media/cloud-media-utils.mjs';
 import { LEGACY_STORAGE_KEY, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
@@ -89,6 +90,8 @@ export interface CloudMediaCleanupResult {
   deletedBytesVerified: number;
   verificationComplete: boolean;
   remainingCandidateObjects: number | null;
+  legacyQueueEntriesCleared: number;
+  legacyQueueWarning: string;
   report: CloudMediaInventoryReport;
 }
 
@@ -676,6 +679,22 @@ export async function cleanupCloudMediaCandidates(
   const stillPresent = new Set(verification.entries.map((entry) => entry.path));
   const deleted = verificationComplete ? candidates.filter((candidate) => !stillPresent.has(candidate.path)) : [];
   const deletedBytesVerified = deleted.reduce((sum, candidate) => sum + candidate.size, 0);
+  let legacyQueueEntriesCleared = 0;
+  let legacyQueueWarning = '';
+  if (verificationComplete && deleted.length) {
+    try {
+      const queueResult = removeVerifiedLegacyCleanupQueuePaths(
+        window.localStorage,
+        ownerId,
+        deleted.map((candidate) => candidate.path),
+      );
+      legacyQueueEntriesCleared = queueResult.removed;
+    } catch (cause) {
+      // The Storage deletion is already verified. A failed local queue update
+      // must not misreport the delete as failed; retain the stale intent safely.
+      legacyQueueWarning = (cause as Error)?.message || '旧版待清理队列尚未更新；队列条目已保留，不会触发额外删除。';
+    }
+  }
   return {
     requestedObjects: candidates.length,
     deletedObjectsVerified: deleted.length,
@@ -684,6 +703,8 @@ export async function cleanupCloudMediaCandidates(
     remainingCandidateObjects: verificationComplete
       ? verification.entries.filter((entry) => isEligibleCloudMediaCleanupCandidate(entry)).length
       : null,
+    legacyQueueEntriesCleared,
+    legacyQueueWarning,
     report: verification,
   };
 }
