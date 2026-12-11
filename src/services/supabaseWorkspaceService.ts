@@ -53,7 +53,7 @@ export type ProjectUsage = ProjectUsageMetrics;
 
 export async function requestPasswordReset(email: string): Promise<void> {
   const normalizedEmail = String(email || '').trim();
-  if (!normalizedEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     throw new Error('请输入有效的邮箱地址。');
   }
   const client = await getSupabaseClient();
