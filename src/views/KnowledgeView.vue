@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import type { KnowledgeNote } from '../domain/workspace/types';
 import type { KnowledgeUndoEntry, KnowledgeNoteInput } from '../stores/workspace';
 import { useWorkspaceStore } from '../stores/workspace';
 import { createKnowledgeExcerpt, normalizeKnowledgeNoteInput } from '../domain/knowledge/knowledge-utils.mjs';
 import { knowledgeEditorInitialHtml, sanitizeKnowledgeHtml } from '../domain/knowledge/knowledge-html';
 import KnowledgeEditor from '../components/knowledge/KnowledgeEditor.vue';
+import { useRoute, useRouter } from 'vue-router';
 
 const WIDTH_KEY = 'embedded-lab-knowledge-detail-width-v1';
 const WIDTH_MIN = 720;
@@ -13,6 +14,8 @@ const WIDTH_MAX = 1480;
 const WIDTH_DEFAULT = 1080;
 
 const store = useWorkspaceStore();
+const route = useRoute();
+const router = useRouter();
 const filters = reactive({ category: '全部', query: '' });
 const dialog = ref<'closed' | 'create' | 'edit' | 'view'>('closed');
 const selectedId = ref<string | null>(null);
@@ -93,6 +96,14 @@ function openDetails(note: KnowledgeNote) {
   dialog.value = 'view';
   pageError.value = '';
 }
+
+watch(() => route.query.noteId, (value) => {
+  if (typeof value !== 'string') return;
+  const note = store.workspace.notes.find((item) => item.id === value);
+  if (note) openDetails(note);
+  void router.replace({ name: 'knowledge' });
+}, { immediate: true });
+
 function openEdit(note: KnowledgeNote) {
   selectedId.value = note.id;
   expectedNote.value = JSON.parse(JSON.stringify(note)) as KnowledgeNote;
