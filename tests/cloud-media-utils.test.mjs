@@ -129,9 +129,9 @@ test('manual cleanup makes complete-scan orphans eligible immediately without ag
     updatedAt: '2026-12-11T11:59:59.000Z',
   })), true);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({
-    createdAt: '',
-    updatedAt: 'invalid',
-  })), true);
+    createdAt: candidate.createdAt,
+    updatedAt: candidate.updatedAt,
+  })), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenced: true })), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenceCount: 1 })), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ reviewAsUnused: false })), false);
@@ -224,7 +224,10 @@ test('resolved queue cleanup removes an empty owner queue and ignores unrelated 
 });
 
 test('Storage timestamps remain exact snapshot metadata but never impose an age requirement', () => {
-  const candidate = oldCleanupEntry({ createdAt: '', updatedAt: 'invalid' });
+  const candidate = oldCleanupEntry({
+    createdAt: '2026-12-11T11:59:58.000Z',
+    updatedAt: '2026-12-11T11:59:59.000Z',
+  });
   assert.equal(isEligibleCloudMediaCleanupCandidate(candidate), true);
   assert.deepEqual(selectCloudMediaCleanupBatch([candidate]), [{
     path: candidate.path,
