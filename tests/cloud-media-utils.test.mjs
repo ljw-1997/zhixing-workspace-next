@@ -105,6 +105,8 @@ import {
   isEligibleCloudMediaCleanupCandidate,
   isSameCloudMediaCleanupCandidate,
   selectCloudMediaCleanupBatch,
+  LEGACY_PENDING_STORAGE_GC_PREFIX,
+  removeVerifiedLegacyCleanupQueuePaths,
 } from '../src/domain/media/cloud-media-utils.mjs';
 
 const cleanupNow = Date.parse('2026-12-11T12:00:00.000Z');
@@ -121,12 +123,15 @@ const oldCleanupEntry = (extra = {}) => ({
   ...extra,
 });
 
-test('manual cleanup requires a complete, old, unreferenced and unqueued object', () => {
+test('manual cleanup accepts legacy GC intents only after the same grace and reference checks', () => {
   assert.equal(CLOUD_MEDIA_CLEANUP_GRACE_MS, 24 * 60 * 60 * 1000);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry(), cleanupNow), true);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenced: true }), cleanupNow), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ reviewAsUnused: false }), cleanupNow), false);
-  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true }), cleanupNow), true);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true, updatedAt: '2026-12-11T11:30:00.000Z' }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true, referenced: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: null }), cleanupNow), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingReconciliation: true }), cleanupNow), false);
 });
 
@@ -162,4 +167,65 @@ test('a candidate cannot be re-used after any Storage identity metadata changes'
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, size: 4097 }), false);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, updatedAt: '2026-12-10T00:00:00.000Z' }), false);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, null), false);
+});
+
+
+test('only Storage-verified absent owner paths are removed from the legacy GC queue', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([
+    `${OWNER}/deleted-a.png`,
+    { path: `${OWNER}/deleted-b.pdf`, retryAttempt: 3 },
+    `${OWNER}/still-pending.png`,
+  ])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+
+  const result = removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [
+    `${OWNER}/deleted-a.png`,
+    `${OWNER}/deleted-b.pdf`,
+  ]);
+  assert.deepEqual(result, { removed: 2, remaining: 1 });
+  assert.deepEqual(JSON.parse(values.get(key)), [`${OWNER}/still-pending.png`]);
+});
+
+test('a malformed or foreign legacy GC queue is left unchanged', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([
+    `${OWNER}/safe.png`,
+    'someone-else/foreign.png',
+  ])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+  const before = values.get(key);
+  assert.throws(
+    () => removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/safe.png`]),
+    /invalid or foreign path/,
+  );
+  assert.equal(values.get(key), before);
+  assert.throws(() => removeVerifiedLegacyCleanupQueuePaths(storage, 'not-a-uuid', []), /owner UUID/);
+});
+
+test('resolved queue cleanup removes an empty owner queue and ignores unrelated paths', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([`${OWNER}/done.png`])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+  assert.deepEqual(
+    removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/done.png`]),
+    { removed: 1, remaining: 0 },
+  );
+  assert.equal(values.has(key), false);
+  assert.deepEqual(removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/missing.png`]), {
+    removed: 0,
+    remaining: 0,
+  });
 });
