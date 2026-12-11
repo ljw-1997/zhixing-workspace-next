@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router';
 import { useWorkspaceStore } from '../stores/workspace';
 
 const store = useWorkspaceStore();
+const displayName = computed(() => String(store.workspace.profileName || '朋友').trim() || '朋友');
 const legacyHref = `${import.meta.env.BASE_URL}legacy/`;
 const cards = [
   { key: 'records', title: '日常记录', desc: '工作 · 学习 · 生活', to: '/records', icon: '☷' },
@@ -43,7 +44,7 @@ const displayDate = (value: string) => new Intl.DateTimeFormat('zh-CN', { month:
     <section class="welcome-panel">
       <div>
         <span class="overline">YOUR PERSONAL WORKSPACE</span>
-        <h2>让重要的事情，有处可循。</h2>
+        <h2>{{ displayName }}，让重要的事情，有处可循。</h2>
         <p>数据已在新架构中建立独立副本，旧版完整功能仍保留为兼容入口。模块将逐步迁移，迁移完成前不会关闭旧版能力。</p>
         <a class="button button-light" :href="legacyHref">打开 V21.2.10 完整工作台 <span>↗</span></a>
       </div>

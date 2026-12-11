@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import type { ResourceItem } from '../domain/workspace/types';
 import {
   buildResourceViewModel,
@@ -7,8 +7,11 @@ import {
   normalizeResourceInput,
 } from '../domain/resources/resource-utils.mjs';
 import { useWorkspaceStore } from '../stores/workspace';
+import { useRoute, useRouter } from 'vue-router';
 
 const store = useWorkspaceStore();
+const route = useRoute();
+const router = useRouter();
 const filters = reactive({ category: '全部', tag: '', query: '' });
 const dialogMode = ref<'closed' | 'view' | 'create' | 'edit'>('closed');
 const selectedId = ref<string | null>(null);
@@ -70,6 +73,14 @@ function openDetails(resource: ResourceItem) {
   expectedResource.value = null;
   dialogMode.value = 'view';
 }
+
+watch(() => route.query.resourceId, (value) => {
+  if (typeof value !== 'string') return;
+  const resource = store.workspace.resources.find((item) => item.id === value);
+  if (resource) openDetails(resource);
+  void router.replace({ name: 'resources' });
+}, { immediate: true });
+
 
 function openEdit(resource: ResourceItem) {
   pageError.value = '';
