@@ -120,9 +120,12 @@ test('auto push uses debounce, bounded retry and pauses for edits, conflicts and
     coordinator.indexOf('async function runAutomaticPush('),
     coordinator.indexOf('function onWorkspaceFingerprintChanged('),
   );
-  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_DEBOUNCE_MS = 850/);
-  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_BASE_MS = 4_000/);
-  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_MAX_MS = 5 \* 60 \* 1000/);
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_DEBOUNCE_MS/);
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_BASE_MS/);
+  assert.match(coordinator, /WORKSPACE_AUTO_PUSH_RETRY_MAX_MS/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_DEBOUNCE_MS = 850/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_RETRY_BASE_MS = 4_000/);
+  assert.match(policy, /WORKSPACE_AUTO_PUSH_RETRY_MAX_MS = 5 \* 60 \* 1000/);
   assert.match(coordinator, /hasActiveWorkspaceDraft\(\)/);
   assert.match(autoRun, /isRetryableSyncError\(cause\)/);
   assert.match(autoRun, /markRemoteWorkspaceConflict/);
