@@ -35,7 +35,7 @@ test('private media bucket and all four object policies stay owner-folder scoped
     'knowledge_media_delete_own',
   ];
   for (const name of policyNames) {
-    const policy = mediaSql.match(new RegExp('create policy "' + name + '"[\\\\s\\\\S]*?;', 'i'))?.[0] || '';
+    const policy = mediaSql.match(new RegExp('create policy "' + name + '"[\\s\\S]*?;', 'i'))?.[0] || '';
     assert.ok(policy, 'missing policy: ' + name);
     assert.match(policy, /on storage\.objects[\s\S]*?to authenticated/i);
     assert.match(policy, /bucket_id\s*=\s*'knowledge-media'/i);
