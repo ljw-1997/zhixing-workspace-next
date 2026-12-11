@@ -90,7 +90,7 @@ async function cleanupCloudMedia() {
   const candidates = cleanupBatch.value;
   const confirmed = window.confirm(
     `即将永久删除当前账号目录中 ${candidates.length} 个附件（约 ${formatBytes(cleanupBatchBytes.value) }）。\n\n`
-    + '这些对象已连续两次完整扫描确认未被工作区、恢复快照、撤销队列、编辑器、媒体租约或待核验队列引用，并且最近 24 小时没有变化。\n\n'
+    + '这些对象已连续两次完整扫描确认未被工作区、恢复快照、撤销队列、编辑器、媒体租约或新版上传待核验队列引用，并且最近 24 小时没有变化。旧版待清理队列只作为清理意图，不会绕过本次保护检查。\n\n'
     + '删除后无法撤销。系统会在删除前再次核对账号、工作区 revision 与对象元数据。确定继续吗？',
   );
   if (!confirmed) return;
@@ -109,8 +109,9 @@ async function cleanupCloudMedia() {
     report.value = result.report;
     if (result.verificationComplete) {
       cleanupNotice.value = result.deletedObjectsVerified
-        ? `已核实删除 ${result.deletedObjectsVerified} 个对象，释放约 ${formatBytes(result.deletedBytesVerified)}。本次最多处理 100 个对象；剩余符合条件的对象可重新扫描后分批处理。`
+        ? `已核实删除 ${result.deletedObjectsVerified} 个对象，释放约 ${formatBytes(result.deletedBytesVerified)}。本次最多处理 100 个对象；剩余符合条件的对象可重新扫描后分批处理。${result.legacyQueueEntriesCleared ? ` 已从旧版待清理队列移除 ${result.legacyQueueEntriesCleared} 条已确认完成的路径。` : ''}`
         : '删除请求已完成，但复核未发现对象被删除。请查看最新扫描结果。';
+      if (result.legacyQueueWarning) cleanupError.value = result.legacyQueueWarning;
     } else {
       cleanupError.value = `清理请求已提交，但最终复核未能确认全部结果：本次只核实 ${result.deletedObjectsVerified}/${result.requestedObjects} 个对象已不存在。请立即重新扫描；在完成核对前不要重复执行清理。`;
     }
@@ -167,7 +168,7 @@ watch(() => props.ownerId, () => {
       </div>
       <p class="small-note">当前云端 revision：{{ report.remoteRevision ?? '尚无记录' }}；云端更新时间：{{ formatDate(report.remoteUpdatedAt) }}；本地工作区更新时间：{{ formatDate(report.localUpdatedAt) }}。</p>
       <p v-if="report.localFingerprint && report.remoteFingerprint && report.localFingerprint !== report.remoteFingerprint" class="inline-warning">本地与云端工作区内容不一致。为避免删除其他设备仍在使用的附件，当前账号需先完成版本核对，清理按钮不会启用。</p>
-      <p v-if="report.pendingCleanupObjects" class="inline-warning">旧版同步模块的待清理队列中还有 {{ report.pendingCleanupObjects }} 个对象路径。这些对象会从本次清理候选中排除，不能只凭旧队列执行删除。</p>
+      <p v-if="report.pendingCleanupObjects" class="inline-warning">旧版同步模块的待清理队列中还有 {{ report.pendingCleanupObjects }} 个对象路径。队列只代表旧版曾请求清理，不是活引用；对象只有在新版完整扫描确认无引用、Storage 元数据连续稳定 24 小时，并通过手动双扫后才可删除。</p>
       <p v-if="report.pendingReconciliationEntries === null" class="inline-warning">新版媒体待核验队列无法完整读取。为避免漏报，当前扫描已标记为不完整；请先处理扫描问题后重试。</p>
       <p v-else-if="report.pendingReconciliationEntries" class="inline-warning">
         新版媒体待核验队列有 {{ report.pendingReconciliationEntries }} 条记录；
@@ -194,8 +195,8 @@ watch(() => props.ownerId, () => {
             <span v-if="entry.pendingCleanup"> · 旧版待清理记录</span>
           </small>
           <small v-else-if="entry.pendingReconciliation">新版待核验记录 · 暂不清理</small>
-          <small v-else-if="entry.pendingCleanup">旧版待清理队列 · 暂不清理</small>
-          <small v-else-if="isEligibleCloudMediaCleanupCandidate(entry)">已满足 24 小时清理保护期</small>
+          <small v-else-if="isEligibleCloudMediaCleanupCandidate(entry)">{{ entry.pendingCleanup ? '旧版待清理队列 · 已满足保护期，可人工复核' : '已满足 24 小时清理保护期' }}</small>
+          <small v-else-if="entry.pendingCleanup">旧版待清理队列 · 仍需等待保护期或核对元数据</small>
           <small v-else-if="report.scanComplete">未发现引用 · 仍需等待保护期或核对元数据</small>
           <small v-else>引用状态无法判定</small>
         </div>
@@ -215,7 +216,7 @@ watch(() => props.ownerId, () => {
       <p v-if="!canCleanup && report.scanComplete" class="small-note">清理需要：当前账号与扫描账号一致、同步协调器已连接、云端 revision 未变化、本地与云端内容一致、无未推送修改/冲突/草稿，并且存在满足保护期的候选对象。</p>
       <p v-if="cleanupNotice" class="notice-panel" role="status">{{ cleanupNotice }}</p>
       <p v-if="cleanupError" class="error-panel" role="alert">{{ cleanupError }}</p>
-      <p class="small-note">“未发现引用”不等于“可以删除”。实际清理前会进行第二次完整扫描、再次核对用户身份和工作区 revision，并比较对象大小与时间戳。每次删除后还会重新盘点；删除不可撤销，不会后台自动清理。</p>
+      <p class="small-note">“未发现引用”不等于“可以删除”。旧版待清理队列不会被直接执行；对象仍须通过新版 24 小时 Storage 元数据保护、第二次完整扫描、用户身份/revision/指纹及对象大小/时间戳复核。只有最终扫描确认对象已不存在时，才从本地旧队列移除对应路径。每次最多 100 个；删除不可撤销，不会后台自动清理。</p>
     </template>
     <p v-if="error" class="error-panel" role="alert">{{ error }}</p>
   </section>
