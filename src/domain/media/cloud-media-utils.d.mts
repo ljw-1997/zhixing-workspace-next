@@ -63,6 +63,11 @@ export function isSameCloudMediaCleanupCandidate(
 
 export const LEGACY_PENDING_STORAGE_GC_PREFIX: 'embedded-learning-pending-storage-gc-v1:';
 
+export function enqueueLegacyCleanupQueueReferences(
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+  references: string[],
+): { added: number; owners: number };
+
 export function removeVerifiedLegacyCleanupQueuePaths(
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
   ownerId: string,
