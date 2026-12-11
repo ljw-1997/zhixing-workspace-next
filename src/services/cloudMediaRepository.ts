@@ -13,6 +13,8 @@ import {
   buildOwnedStoragePath,
   collectRichMediaReferenceCandidates,
   normalizeOwnedStoragePath,
+  removeVerifiedLegacyCleanupQueuePaths,
+  reconcileCloudMediaCleanupGraceLedger,
   summarizeCloudMediaInventory,
 } from '../domain/media/cloud-media-utils.mjs';
 import { LEGACY_STORAGE_KEY, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
@@ -29,6 +31,7 @@ const KNOWLEDGE_UNDO_KEY = 'zhixing-workspace-next.knowledge-delete-undo.v1';
 const LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v2';
 const OLDER_LEGACY_UNDO_KEY = 'embedded-lab-delete-undo-v1';
 const PENDING_STORAGE_GC_PREFIX = 'embedded-learning-pending-storage-gc-v1:';
+const CLEANUP_GRACE_LEDGER_PREFIX = 'zhixing-workspace-next.cloud-media-cleanup-grace.v1:';
 const CLOUD_REFERENCE = /^supabase-storage:\/\/knowledge-media\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9._-]{0,159})$/i;
 
 export interface CloudMediaInventoryEntry {
@@ -43,6 +46,7 @@ export interface CloudMediaInventoryEntry {
   reviewAsUnused: boolean;
   pendingCleanup: boolean;
   pendingReconciliation: boolean;
+  unreferencedSince: string | null;
 }
 
 export interface CloudMediaInventoryReport {
@@ -73,6 +77,7 @@ export interface CloudMediaCleanupCandidate {
   size: number;
   createdAt: string;
   updatedAt: string;
+  unreferencedSince: string;
 }
 
 export interface CloudMediaCleanupRequest {
@@ -89,6 +94,8 @@ export interface CloudMediaCleanupResult {
   deletedBytesVerified: number;
   verificationComplete: boolean;
   remainingCandidateObjects: number | null;
+  legacyQueueEntriesCleared: number;
+  legacyQueueWarning: string;
   report: CloudMediaInventoryReport;
 }
 
@@ -455,9 +462,10 @@ async function listStorageFolder(
 }
 
 /**
- * Read-only inventory for the current authenticated user's private Storage
+ * Read-only Storage inventory for the current authenticated user's private
  * folder. It unions local, remote, Recovery, Undo, active editor and cross-tab
- * lease references. It never uploads, updates, moves or removes any object.
+ * lease references. It may update a bounded local-only grace ledger, but never
+ * uploads, updates, moves or removes any Storage object.
  */
 export async function inspectCloudMediaRepository(): Promise<CloudMediaInventoryReport> {
   const issues: string[] = [];
@@ -501,14 +509,51 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     addIssue(issues, `读取私有 Storage 对象列表失败：${(cause as Error)?.message || '未知错误'}`);
   }
 
-  const scanComplete = issues.length === 0;
+  let scanComplete = issues.length === 0;
   const listedObjectPaths = new Set(objects.map((object) => object.path));
   const summary = summarizeCloudMediaInventory({ objects, referenceCounts, scanComplete });
-  const entries: CloudMediaInventoryEntry[] = summary.entries.map((entry) => ({
+  let entries: CloudMediaInventoryEntry[] = summary.entries.map((entry) => ({
     ...entry,
     pendingCleanup: pendingCleanupPaths.has(entry.path),
     pendingReconciliation: pendingReconciliationPaths.has(entry.path),
-  })).sort((left, right) => {
+    unreferencedSince: null,
+  }));
+
+  // Start/continue a local 24-hour observation window only after a complete scan
+  // confirms that local and remote workspace baselines match. This is distinct
+  // from Storage created_at/updated_at: a long-lived object may have become
+  // orphaned only seconds ago. Any metadata, queue, revision or fingerprint
+  // change restarts the timer; incomplete scans never write cleanup eligibility.
+  if (scanComplete && remoteRevision !== null
+    && localFingerprint && localFingerprint === remoteFingerprint) {
+    try {
+      const graceKey = CLEANUP_GRACE_LEDGER_PREFIX + ownerId;
+      const previousLedger = window.localStorage.getItem(graceKey);
+      const grace = reconcileCloudMediaCleanupGraceLedger(
+        entries,
+        previousLedger,
+        { ownerId, remoteRevision, localFingerprint, remoteFingerprint },
+      );
+      if (grace.changed) window.localStorage.setItem(graceKey, grace.ledger);
+      entries = grace.entries;
+    } catch (cause) {
+      addIssue(issues, `无法安全记录云端附件的未引用观察期：${(cause as Error)?.message || '未知错误'}`);
+      scanComplete = false;
+      entries = entries.map((entry) => ({
+        ...entry,
+        reviewAsUnused: false,
+        unreferencedSince: null,
+      }));
+    }
+  } else {
+    entries = entries.map((entry) => ({
+      ...entry,
+      reviewAsUnused: false,
+      unreferencedSince: null,
+    }));
+  }
+
+  entries.sort((left, right) => {
     if (left.referenced !== right.referenced) return left.referenced ? 1 : -1;
     return right.size - left.size;
   });
@@ -527,8 +572,8 @@ export async function inspectCloudMediaRepository(): Promise<CloudMediaInventory
     totalBytes: summary.totalBytes,
     referencedObjects: summary.referencedObjects,
     referencedBytes: summary.referencedBytes,
-    reviewAsUnusedObjects: summary.reviewAsUnusedObjects,
-    reviewAsUnusedBytes: summary.reviewAsUnusedBytes,
+    reviewAsUnusedObjects: entries.filter((entry) => entry.reviewAsUnused).length,
+    reviewAsUnusedBytes: entries.filter((entry) => entry.reviewAsUnused).reduce((sum, entry) => sum + entry.size, 0),
     pendingCleanupObjects: entries.filter((entry) => entry.pendingCleanup).length,
     pendingReconciliationEntries: reconciliationQueueReadable ? pendingReconciliationPaths.size : null,
     pendingReconciliationPresentObjects: scanComplete && reconciliationQueueReadable
@@ -676,6 +721,22 @@ export async function cleanupCloudMediaCandidates(
   const stillPresent = new Set(verification.entries.map((entry) => entry.path));
   const deleted = verificationComplete ? candidates.filter((candidate) => !stillPresent.has(candidate.path)) : [];
   const deletedBytesVerified = deleted.reduce((sum, candidate) => sum + candidate.size, 0);
+  let legacyQueueEntriesCleared = 0;
+  let legacyQueueWarning = '';
+  if (verificationComplete && deleted.length) {
+    try {
+      const queueResult = removeVerifiedLegacyCleanupQueuePaths(
+        window.localStorage,
+        ownerId,
+        deleted.map((candidate) => candidate.path),
+      );
+      legacyQueueEntriesCleared = queueResult.removed;
+    } catch (cause) {
+      // The Storage deletion is already verified. A failed local queue update
+      // must not misreport the delete as failed; retain the stale intent safely.
+      legacyQueueWarning = (cause as Error)?.message || '旧版待清理队列尚未更新；队列条目已保留，不会触发额外删除。';
+    }
+  }
   return {
     requestedObjects: candidates.length,
     deletedObjectsVerified: deleted.length,
@@ -684,6 +745,8 @@ export async function cleanupCloudMediaCandidates(
     remainingCandidateObjects: verificationComplete
       ? verification.entries.filter((entry) => isEligibleCloudMediaCleanupCandidate(entry)).length
       : null,
+    legacyQueueEntriesCleared,
+    legacyQueueWarning,
     report: verification,
   };
 }

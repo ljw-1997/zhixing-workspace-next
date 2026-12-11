@@ -105,6 +105,9 @@ import {
   isEligibleCloudMediaCleanupCandidate,
   isSameCloudMediaCleanupCandidate,
   selectCloudMediaCleanupBatch,
+  LEGACY_PENDING_STORAGE_GC_PREFIX,
+  removeVerifiedLegacyCleanupQueuePaths,
+  reconcileCloudMediaCleanupGraceLedger,
 } from '../src/domain/media/cloud-media-utils.mjs';
 
 const cleanupNow = Date.parse('2026-12-11T12:00:00.000Z');
@@ -118,15 +121,19 @@ const oldCleanupEntry = (extra = {}) => ({
   reviewAsUnused: true,
   pendingCleanup: false,
   pendingReconciliation: false,
+  unreferencedSince: '2026-12-09T00:00:00.000Z',
   ...extra,
 });
 
-test('manual cleanup requires a complete, old, unreferenced and unqueued object', () => {
+test('manual cleanup accepts legacy GC intents only after the same grace and reference checks', () => {
   assert.equal(CLOUD_MEDIA_CLEANUP_GRACE_MS, 24 * 60 * 60 * 1000);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry(), cleanupNow), true);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ referenced: true }), cleanupNow), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ reviewAsUnused: false }), cleanupNow), false);
-  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true }), cleanupNow), true);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true, updatedAt: '2026-12-11T11:30:00.000Z' }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: true, referenced: true }), cleanupNow), false);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingCleanup: null }), cleanupNow), false);
   assert.equal(isEligibleCloudMediaCleanupCandidate(oldCleanupEntry({ pendingReconciliation: true }), cleanupNow), false);
 });
 
@@ -153,6 +160,7 @@ test('cleanup batches are capped at 100 and preserve Storage identity metadata',
     size: entries[0].size,
     createdAt: entries[0].createdAt,
     updatedAt: entries[0].updatedAt,
+    unreferencedSince: entries[0].unreferencedSince,
   });
 });
 
@@ -162,4 +170,189 @@ test('a candidate cannot be re-used after any Storage identity metadata changes'
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, size: 4097 }), false);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, { ...candidate, updatedAt: '2026-12-10T00:00:00.000Z' }), false);
   assert.equal(isSameCloudMediaCleanupCandidate(candidate, null), false);
+});
+
+
+test('only Storage-verified absent owner paths are removed from the legacy GC queue', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([
+    `${OWNER}/deleted-a.png`,
+    { path: `${OWNER}/deleted-b.pdf`, retryAttempt: 3 },
+    `${OWNER}/still-pending.png`,
+  ])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+
+  const result = removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [
+    `${OWNER}/deleted-a.png`,
+    `${OWNER}/deleted-b.pdf`,
+  ]);
+  assert.deepEqual(result, { removed: 2, remaining: 1 });
+  assert.deepEqual(JSON.parse(values.get(key)), [`${OWNER}/still-pending.png`]);
+});
+
+test('a malformed or foreign legacy GC queue is left unchanged', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([
+    `${OWNER}/safe.png`,
+    'someone-else/foreign.png',
+  ])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+  const before = values.get(key);
+  assert.throws(
+    () => removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/safe.png`]),
+    /invalid or foreign path/,
+  );
+  assert.equal(values.get(key), before);
+  assert.throws(() => removeVerifiedLegacyCleanupQueuePaths(storage, 'not-a-uuid', []), /owner UUID/);
+});
+
+test('resolved queue cleanup removes an empty owner queue and ignores unrelated paths', () => {
+  const key = LEGACY_PENDING_STORAGE_GC_PREFIX + OWNER;
+  const values = new Map([[key, JSON.stringify([`${OWNER}/done.png`])]]);
+  const storage = {
+    getItem: (name) => values.has(name) ? values.get(name) : null,
+    setItem: (name, value) => values.set(name, value),
+    removeItem: (name) => values.delete(name),
+  };
+  assert.deepEqual(
+    removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/done.png`]),
+    { removed: 1, remaining: 0 },
+  );
+  assert.equal(values.has(key), false);
+  assert.deepEqual(removeVerifiedLegacyCleanupQueuePaths(storage, OWNER, [`${OWNER}/missing.png`]), {
+    removed: 0,
+    remaining: 0,
+  });
+});
+
+test('the orphan grace ledger starts at the first complete observation, not the Storage upload date', () => {
+  const context = {
+    ownerId: OWNER,
+    remoteRevision: 8,
+    localFingerprint: 'workspace-fingerprint-v1',
+    remoteFingerprint: 'workspace-fingerprint-v1',
+  };
+  const first = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry({ unreferencedSince: null })],
+    null,
+    context,
+    cleanupNow,
+  );
+  assert.equal(first.entries[0].unreferencedSince, new Date(cleanupNow).toISOString());
+  assert.equal(isEligibleCloudMediaCleanupCandidate(first.entries[0], cleanupNow), false);
+
+  const afterGrace = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry({ unreferencedSince: null })],
+    first.ledger,
+    context,
+    cleanupNow + CLOUD_MEDIA_CLEANUP_GRACE_MS,
+  );
+  assert.equal(afterGrace.entries[0].unreferencedSince, new Date(cleanupNow).toISOString());
+  assert.equal(isEligibleCloudMediaCleanupCandidate(afterGrace.entries[0], cleanupNow + CLOUD_MEDIA_CLEANUP_GRACE_MS), true);
+});
+
+test('the orphan grace ledger restarts when workspace baseline, object metadata, or queue state changes', () => {
+  const context = {
+    ownerId: OWNER,
+    remoteRevision: 8,
+    localFingerprint: 'same-fingerprint',
+    remoteFingerprint: 'same-fingerprint',
+  };
+  const initial = reconcileCloudMediaCleanupGraceLedger([oldCleanupEntry()], null, context, cleanupNow);
+  const sameBaseline = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry()],
+    initial.ledger,
+    context,
+    cleanupNow + 10_000,
+  );
+  assert.equal(sameBaseline.entries[0].unreferencedSince, new Date(cleanupNow).toISOString());
+
+  const newRevision = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry()],
+    sameBaseline.ledger,
+    { ...context, remoteRevision: 9 },
+    cleanupNow + 20_000,
+  );
+  assert.equal(newRevision.entries[0].unreferencedSince, new Date(cleanupNow + 20_000).toISOString());
+
+  const newMetadata = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry({ updatedAt: '2026-12-10T01:00:00.000Z' })],
+    newRevision.ledger,
+    { ...context, remoteRevision: 9 },
+    cleanupNow + 30_000,
+  );
+  assert.equal(newMetadata.entries[0].unreferencedSince, new Date(cleanupNow + 30_000).toISOString());
+
+  const queueIntentAdded = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry({ pendingCleanup: true, updatedAt: '2026-12-10T01:00:00.000Z' })],
+    newMetadata.ledger,
+    { ...context, remoteRevision: 9 },
+    cleanupNow + 40_000,
+  );
+  assert.equal(queueIntentAdded.entries[0].unreferencedSince, new Date(cleanupNow + 40_000).toISOString());
+});
+
+test('referenced or unresolved media is removed from the grace ledger and cannot become a candidate', () => {
+  const context = {
+    ownerId: OWNER,
+    remoteRevision: 8,
+    localFingerprint: 'same-fingerprint',
+    remoteFingerprint: 'same-fingerprint',
+  };
+  const initial = reconcileCloudMediaCleanupGraceLedger([oldCleanupEntry()], null, context, cleanupNow);
+  const reset = reconcileCloudMediaCleanupGraceLedger([
+    oldCleanupEntry({ referenced: true, referenceCount: 1 }),
+  ], initial.ledger, context, cleanupNow + 60_000);
+  assert.equal(reset.entries[0].unreferencedSince, null);
+  assert.equal(JSON.parse(reset.ledger).entries[OWNER + '/old-attachment.pdf'], undefined);
+
+  const pending = reconcileCloudMediaCleanupGraceLedger([
+    oldCleanupEntry({ pendingReconciliation: true }),
+  ], initial.ledger, context, cleanupNow + 60_000);
+  assert.equal(pending.entries[0].unreferencedSince, null);
+  assert.equal(isEligibleCloudMediaCleanupCandidate(pending.entries[0], cleanupNow + 60_000), false);
+});
+
+test('orphan grace ledger refuses an unconfirmed remote baseline and malformed prior state', () => {
+  const entry = oldCleanupEntry();
+  assert.throws(() => reconcileCloudMediaCleanupGraceLedger([entry], null, {
+    ownerId: OWNER,
+    remoteRevision: 0,
+    localFingerprint: 'same',
+    remoteFingerprint: 'same',
+  }, cleanupNow), /confirmed remote workspace baseline/);
+  assert.throws(() => reconcileCloudMediaCleanupGraceLedger([entry], '{bad-json', {
+    ownerId: OWNER,
+    remoteRevision: 1,
+    localFingerprint: 'same',
+    remoteFingerprint: 'same',
+  }, cleanupNow), /invalid JSON/);
+});
+
+test('a tampered observation timestamp cannot predate the Storage object creation or update', () => {
+  const context = {
+    ownerId: OWNER,
+    remoteRevision: 8,
+    localFingerprint: 'same-fingerprint',
+    remoteFingerprint: 'same-fingerprint',
+  };
+  const initial = reconcileCloudMediaCleanupGraceLedger([oldCleanupEntry()], null, context, cleanupNow);
+  const tampered = JSON.parse(initial.ledger);
+  tampered.entries[OWNER + '/old-attachment.pdf'].firstSeenAt = Date.parse('2026-12-08T00:00:00.000Z');
+  const healed = reconcileCloudMediaCleanupGraceLedger(
+    [oldCleanupEntry()],
+    JSON.stringify(tampered),
+    context,
+    cleanupNow + 10_000,
+  );
+  assert.equal(healed.entries[0].unreferencedSince, new Date(cleanupNow + 10_000).toISOString());
+  assert.equal(isEligibleCloudMediaCleanupCandidate(healed.entries[0], cleanupNow + CLOUD_MEDIA_CLEANUP_GRACE_MS), false);
 });
