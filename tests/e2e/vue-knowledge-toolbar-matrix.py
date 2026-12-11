@@ -227,7 +227,7 @@ def main() -> None:
             reset_selection(editor)
             dialog.get_by_role("button", name="居中").click()
             dialog.get_by_role("button", name="项目符号列表").click()
-            expect(editor.locator("ul li")).to_contain_text("Alpha")
+            expect(editor.locator("ul li").filter(has_text="Alpha").first).to_contain_text("Alpha")
             ul_style = (editor.locator("ul").first.get_attribute("style") or "").lower()
             li_style = (editor.locator("ul li").first.get_attribute("style") or "").lower()
             assert "text-align: center" in ul_style, f"list container lost alignment: {ul_style}"
@@ -253,7 +253,7 @@ def main() -> None:
             completed.append("unorderedList")
             reset_selection(editor)
             dialog.get_by_role("button", name="编号列表").click()
-            expect(editor.locator("ol li")).to_contain_text("Alpha")
+            expect(editor.locator("ol li").filter(has_text="Alpha").first).to_contain_text("Alpha")
             completed.append("orderedList")
 
             # Insert a safe link over selected text; reject unsafe schemes.
