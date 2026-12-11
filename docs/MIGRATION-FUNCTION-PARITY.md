@@ -1,6 +1,6 @@
 # V21.2.10 → Vue 功能移植验收矩阵
 
-基线：`main` @ `0b2a694e236614f8398ac451161f1ac6b134a2df`  
+基线：`main` @ `140fb57ebcb2ae45686b9fbe27920aac180b5153`  
 目标：逐项证明功能迁移，而不是仅确认 Vue 页面存在。
 
 状态定义：
@@ -18,7 +18,7 @@
 | 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试；PR #37 Run #159 完整 toolbar parity matrix 通过 | 本地浏览器编辑/保存/重载/媒体验收已通过；真实 Auth/RLS、云端私有附件和跨设备验收待专用测试账号 |
 | 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格、代码块、媒体、撤销/重做 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs`、知识库合同测试；PR #37 Run #159：56 项旧版 toolbar 操作 + undo/redo、格式组合、输入校验、保存/重载和媒体下载 Chromium 矩阵通过 | 本地 toolbar 行为已由 Vue Chromium 矩阵验证；真实云端媒体/多用户仍待验收 |
 | 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs`；PR #38 Run #165/#167 Vue Chromium：顶部入口、三类结果顺序/计数、正文与元数据字段、空/无结果、精确实体跳转、刷新后重检索 | 本地 IndexedDB 页面级浏览器验收已通过并随 PR #38 合并、Pages Run #168 发布；真实 Auth/云端多用户与跨设备索引刷新仍待专用环境 |
-| 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` | 待完成 |
+| 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` + PR #40 Run #172 Vue Chromium（默认值、dirty/save、空格规范化、30 字限制、首页/头像同步、刷新持久化、空白回退） | 本地浏览器验收已通过；真实云端同步和跨设备偏好刷新仍待专用环境 |
 | 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化 | Dexie/IndexedDB、`mediaStore.mjs`、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` | 待完成 |
 | JSON 备份 | 导出/导入结构化工作区（不包含媒体二进制） | `SettingsView.vue`、`workspaceMigration.ts` | 领域/Store 合同 + Vue Chromium 下载、V5 导入、损坏文件拒绝及刷新恢复 | 浏览器验收通过；附件二进制归档由 ZIP 承担 |
 | 完整 ZIP | 附件收集、manifest、CRC32、边界校验、恢复及媒体复用 | `workspaceZipBackupService`、ZIP archive services | ZIP 单元/合同测试 + Vue Chromium 下载、manifest/字节/CRC 校验、损坏归档 fail-closed、全新 IndexedDB 环境恢复与刷新后下载 | 本地 ZIP 全链路浏览器验收通过；云端媒体仍待专用账号验收 |
@@ -88,3 +88,6 @@ PR #27 至 PR #29 增加了 Vue 新应用的 Chromium 浏览器冒烟测试，�
 - 新版删除对象本身早已从工作区提交；此操作仅永久结束 Undo 能力，不会执行无条件 Storage 删除。
 
 浏览器冒烟测试现覆盖记录“取消立即删除确认后仍可撤销 / 确认后不再可撤销 / 刷新后仍不存在”。记账交易和模板从旧版起即没有此类 Undo 窗口，因此不添加不符合旧行为的删除恢复入口。
+
+
+个人称呼偏好页面级闭环由 PR #40 Run #172 验收：默认值、保存状态、空格/长度规范化、首页与头像更新、刷新持久化和空白回退均通过；本地 IndexedDB E2E 不代表真实云端同步或跨设备验收。
