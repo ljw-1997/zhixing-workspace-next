@@ -76,7 +76,7 @@ async function importJson(event: Event) {
       throw new Error('JSON 备份为空或超过 100 MiB 安全上限。');
     }
     if (!window.confirm('从 JSON 备份恢复会替换当前工作区。原始损坏数据已保存在 Recovery snapshot 中。JSON 不包含附件二进制，继续吗？')) return;
-    await store.importJson(await file.text());
+    await store.restoreJsonFromRecovery(await file.text());
     acknowledgeExternalWorkspaceImport();
     notice.value = 'JSON 工作区已恢复。云端数据未被自动覆盖；请重新读取云端版本后再选择同步方向。';
   } catch (cause) {
