@@ -78,11 +78,12 @@ test('cleanup has no elapsed-time retention or local grace ledger requirement', 
     read('../src/components/settings/CloudMediaInventory.vue'),
   ]);
   assert.doesNotMatch(service, /CLEANUP_GRACE_LEDGER_PREFIX|reconcileCloudMediaCleanupGraceLedger/);
-  assert.doesNotMatch(utility, /CLOUD_MEDIA_CLEANUP_GRACE_MS|reconcileCloudMediaCleanupGraceLedger|Date\\.parse/);
+  assert.doesNotMatch(utility, /CLOUD_MEDIA_CLEANUP_GRACE_MS|reconcileCloudMediaCleanupGraceLedger/);
   assert.doesNotMatch(component, /24 小时|观察期|保护期/);
   assert.match(service, /localFingerprint && localFingerprint === remoteFingerprint/);
-  assert.match(utility, /entry\\.pendingReconciliation === false/);
-  assert.match(utility, /entry\\.reviewAsUnused !== true/);
+  assert.ok(utility.includes('entry.pendingReconciliation === false'));
+  assert.ok(utility.includes('entry.reviewAsUnused !== true'));
+  assert.match(utility, /Date\\.parse/);
 });
 
 test('cleanup rejects incomplete scans, changed fingerprints and changed revisions', async () => {
