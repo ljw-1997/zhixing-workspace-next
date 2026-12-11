@@ -156,6 +156,7 @@ export function selectCloudMediaCleanupBatch(entries, now = Date.now()) {
       size: entry.size,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
+      unreferencedSince: entry.unreferencedSince,
     }));
 }
 
@@ -165,7 +166,8 @@ export function isSameCloudMediaCleanupCandidate(left, right) {
     && left.path === right.path
     && Number(left.size) === Number(right.size)
     && left.createdAt === right.createdAt
-    && left.updatedAt === right.updatedAt);
+    && left.updatedAt === right.updatedAt
+    && left.unreferencedSince === right.unreferencedSince);
 }
 
 
