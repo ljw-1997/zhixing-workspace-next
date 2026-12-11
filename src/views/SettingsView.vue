@@ -20,7 +20,7 @@ import { createWorkspaceZipBackup, restoreWorkspaceZipBackup } from '../services
 import { prepareWorkspaceMediaForCloud, acknowledgePreparedWorkspaceMedia } from '../services/workspaceMediaSyncService';
 import CloudMediaInventory from '../components/settings/CloudMediaInventory.vue';
 import { getWorkspaceRow } from '../infrastructure/db/workspaceRepository';
-import { defaultWorkspace, workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
+import { workspaceFingerprint } from '../domain/workspace/workspace-normalizer.mjs';
 import { getWorkspaceResetPolicy } from '../domain/workspace/reset-policy.mjs';
 import {
   acknowledgeExternalWorkspaceImport,
@@ -127,15 +127,11 @@ async function resetWorkspace() {
   clearMessages();
   busy.value = true;
   try {
-    const emptyWorkspace = defaultWorkspace();
-    const payload = JSON.stringify({
-      app: 'zhixing-workspace',
-      version: 5,
-      state: emptyWorkspace,
-    });
-    // importJsonBackup writes the old workspace to the Dexie Recovery table and
-    // commits the replacement in one IndexedDB transaction.
-    await store.importJson(payload);
+    const baseline = await getWorkspaceRow();
+    if (!baseline) throw new Error('本地工作区尚未初始化，不能执行重置。');
+    // The store uses IndexedDB fingerprint compare-and-swap and records the old
+    // workspace in the Recovery table in the same transaction.
+    await store.resetWorkspace(baseline.fingerprint);
     acknowledgeExternalWorkspaceImport();
     remoteRevision.value = null;
     remoteUpdatedAt.value = '';
