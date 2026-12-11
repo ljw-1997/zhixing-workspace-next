@@ -69,12 +69,20 @@
   function toast(message) { const a = app(); if (a && a.notify) a.notify(message); else console.info('[EmbeddedSync]', message); }
   function localGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function localSet(key, value) { try { localStorage.setItem(key, value); return true; } catch (_) { return false; } }
+  function isPublicSupabaseKey(value) {
+    const validator = window.ZhixingPublicKey;
+    return Boolean(validator && typeof validator.isPublicSupabaseKey === 'function'
+      && validator.isPublicSupabaseKey(value));
+  }
   function readConfig() {
     let saved = null;
     try { saved = JSON.parse(localGet(CONFIG_KEY) || 'null'); } catch (_) {}
     const defaults = window.EMBEDDED_LEARNING_SUPABASE_CONFIG || {};
     const url = String(saved && saved.url || defaults.url || '').trim();
-    const publishableKey = String(saved && (saved.publishableKey || saved.anonKey) || defaults.publishableKey || defaults.anonKey || '').trim();
+    const candidateKey = String(saved && (saved.publishableKey || saved.anonKey) || defaults.publishableKey || defaults.anonKey || '').trim();
+    // Revalidate persisted and bundled config too; never initialise a client from
+    // an untrusted localStorage value just because the UI was bypassed.
+    const publishableKey = isPublicSupabaseKey(candidateKey) ? candidateKey : '';
     return { url, publishableKey };
   }
   function readMeta() { try { return JSON.parse(localGet(META_KEY) || 'null') || {}; } catch (_) { return {}; } }
@@ -1145,21 +1153,15 @@
     url = String(url || '').trim().replace(/\/+$/, '');
     publishableKey = String(publishableKey || '').trim();
     if (!url || !publishableKey) throw new Error('请填写 Supabase Project URL 和 publishable/anon 公共密钥。');
+    if (!isPublicSupabaseKey(publishableKey)) {
+      throw new Error('只能使用 sb_publishable_ 公钥或 role 为 anon 的旧版 anon JWT；禁止使用 service_role / secret 密钥。');
+    }
     let parsed;
     try { parsed = new URL(url); } catch (_) { throw new Error('Project URL 格式不正确。'); }
     if (!['https:', 'http:'].includes(parsed.protocol) || (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname))) {
       throw new Error('正式站点请使用 HTTPS 格式的 Supabase Project URL。');
     }
-    let legacyRole = '';
-    if (publishableKey.split('.').length === 3 && typeof window.atob === 'function') {
-      try {
-        const payload = publishableKey.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-        const padded = payload + '='.repeat((4 - payload.length % 4) % 4);
-        const claims = JSON.parse(window.atob(padded));
-        legacyRole = String(claims.role || '');
-      } catch (_) {}
-    }
-    if (/service_role|sb_secret_/i.test(publishableKey) || legacyRole === 'service_role') throw new Error('此处不能使用 service_role 或 secret 密钥，请使用 publishable key 或旧版 anon key。');
+
     localSet(CONFIG_KEY, JSON.stringify({ url, publishableKey }));
     setStatus('loading', '连接配置已保存，正在加载云同步组件…');
     await loadSupabaseSdk();

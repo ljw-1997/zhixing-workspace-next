@@ -1,3 +1,5 @@
+import { isPublicSupabaseKey } from './public-key.mjs';
+
 export interface SupabaseRuntimeConfig {
   url: string;
   publishableKey: string;
@@ -8,13 +10,6 @@ const CONFIG_KEY = 'zhixing-workspace-next.supabase-config.v1';
 // sync can use the same project and browser session.
 const LEGACY_CONFIG_KEY = 'embedded-learning-hub-supabase-config-v1';
 const DISABLED_KEY = 'zhixing-workspace-next.supabase-config-disabled.v1';
-
-function isPublicKey(value: string): boolean {
-  const key = value.trim();
-  if (!key) return false;
-  if (/service_role|sb_secret_/i.test(key)) return false;
-  return key.startsWith('sb_publishable_') || key.startsWith('eyJ');
-}
 
 export function readSupabaseConfig(): SupabaseRuntimeConfig {
   try { if (localStorage.getItem(DISABLED_KEY) === '1') return { url: '', publishableKey: '' }; } catch { /* ignore unavailable storage */ }
@@ -28,7 +23,7 @@ export function readSupabaseConfig(): SupabaseRuntimeConfig {
   }
   const url = String(saved.url || import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const publishableKey = String(saved.publishableKey || (saved as Partial<SupabaseRuntimeConfig> & { anonKey?: string }).anonKey || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '').trim();
-  return { url, publishableKey: isPublicKey(publishableKey) ? publishableKey : '' };
+  return { url, publishableKey: isPublicSupabaseKey(publishableKey) ? publishableKey : '' };
 }
 
 export function saveSupabaseConfig(config: SupabaseRuntimeConfig): void {
@@ -39,8 +34,8 @@ export function saveSupabaseConfig(config: SupabaseRuntimeConfig): void {
   if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
     throw new Error('Supabase URL 必须使用 HTTPS。');
   }
-  if (!isPublicKey(publishableKey)) {
-    throw new Error('只能填写 sb_publishable_ 公钥或旧版 anon JWT；禁止填写 service_role / sb_secret_ 密钥。');
+  if (!isPublicSupabaseKey(publishableKey)) {
+    throw new Error('只能填写 sb_publishable_ 公钥或 role 为 anon 的旧版 anon JWT；禁止填写 service_role / sb_secret_ 密钥。');
   }
   const value = JSON.stringify({ url, publishableKey });
   localStorage.removeItem(DISABLED_KEY);
