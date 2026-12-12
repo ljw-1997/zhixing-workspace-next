@@ -6,7 +6,7 @@
 仓库：`ljw-1997/zhixing-workspace-next`
 最近已完成业务代码基线：`main @ 3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`（PR #44 首页功能等价性补齐；PR #45/#46 仅归档与校正文档）
 本轮开始主线：`main @ 3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`
-本轮候选批次：PR #47 资源收藏模块页面级等价验收（CI / 合并 / 部署待完成）
+本轮候选批次：PR #47 资源收藏模块页面级等价验收（代码提交 Run #194 success；最终文档提交 CI / 合并 / 部署待完成）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -274,7 +274,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 16. 当前候选批次：资源收藏模块 Vue 页面级功能等价验收
 
-**状态：实现入口已复核；独立 Chromium 验收脚本与 CI 接入已提交到候选分支，完整 CI / 合并 / 部署待验证。**
+**状态：资源页面级 Chromium 验收通过；候选 PR 最终文档 CI / 合并 / 部署待验证。**
 
 - 本轮开始主线：`3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`（PR #44 的首页业务代码和 PR #45/#46 的文档归档均已合并）。
 - 候选分支：`refactor/phase25-resources-browser-parity`。
@@ -283,6 +283,8 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 新增候选测试：`tests/e2e/vue-resources-smoke.py`；CI 接入：`.github/workflows/pages.yml` 的 Vue resources browser smoke。
 - 测试覆盖：新工作区空状态与统计；有效新增/字段规范化；HTTP(S) canonical duplicate 拒绝；URL 中用户名/密码拒绝；分类 + 标签 + 全文组合筛选；标题/链接/分类/标签/说明字段搜索；无结果与清除筛选；详情与安全外链属性；编辑同链接重复校验及有效更新；删除确认取消、删除后 Undo、显式永久删除；刷新后数据与计数持久化。
 - Playwright 使用隔离本地 Chromium profile；E2E build/preview 清空 Supabase URL / Publishable Key，并断言不向 Supabase 发请求。不访问生产 Auth、个人 Workspace JSONB 或 Storage 对象。
+- PR #47 代码验收 head：`aed1c8028c300cb37c7bcfc11935a412b8900f11`；GitHub Actions [Run #194](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48907441069) success。build 中 TypeScript、Node/Vitest、旧版 Node/Chromium、生产构建、Vue workspace/dashboard/resources/records-calendar/global-search/profile-preference/knowledge-toolbar 浏览器用例全部 success。
+- Vue resources browser smoke 输出：`PASS: Vue resources empty state, normalized URL and duplicate rejection, category/tag/full-text filters, detail and safe external URL, edit validation, delete confirmation/undo/finalization and IndexedDB persistence.`
 - 本批不改 Workspace V5、数据层、Supabase 生产资源、旧版 runtime 或资源业务规则；若浏览器验收发现真实业务缺陷，才在本分支作有针对性的最小修复。
 - 云端资源同步、真实 Auth/RLS、多用户隔离与跨设备更新仍不属于本地 Chromium 验收范围，必须保留为单独真实环境待办。
 
