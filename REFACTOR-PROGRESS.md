@@ -6,7 +6,7 @@
 仓库：`ljw-1997/zhixing-workspace-next`
 最近已完成业务代码基线：`main @ 4a7b327f0d8a273d88f89250bc285d68a8b78aa8`（PR #47 资源模块验收代码；其后 PR #48 为纯文档归档，当前 main HEAD 为 `b9944ff9efce2c2c9c6fc661e960fed66c376575`）
 本轮开始主线：`main @ b9944ff9efce2c2c9c6fc661e960fed66c376575`
-本轮候选批次：PR #49 离线本地保存与媒体 Blob 持久化页面级验收（CI / 合并 / 部署待完成）
+本轮候选批次：PR #49 离线本地保存与媒体 Blob 持久化页面级验收（代码 head Run #203 success；最终文档 CI / 合并 / 部署待完成）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -294,17 +294,20 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 17. 当前候选批次：断网本地保存与媒体 Blob 持久化验收
 
-**状态：独立 Chromium 验收脚本和 CI 接入已提交候选分支；PR / 完整 CI / 合并 / 部署待验证。**
+**状态：离线本地保存专项与代码 head 完整 CI 已通过；最终文档提交 CI / 合并 / 部署待验证。**
 
 - 本轮开始主线：`b9944ff9efce2c2c9c6fc661e960fed66c376575`（PR #48 为纯文档归档；最近应用代码批次为 PR #47）。
-- 候选分支：`refactor/phase26-offline-local-persistence-parity`；计划 PR #49。
+- 候选分支：`refactor/phase26-offline-local-persistence-parity`；PR [#49](https://github.com/ljw-1997/zhixing-workspace-next/pull/49)。
 - 功能矩阵明确将“本地保存：断网可用、刷新后恢复、媒体 Blob 持久化”标为待完成。既有工作台 E2E 验证记录保存/撤销/刷新，知识工具矩阵验证媒体上传/刷新/下载；但此前没有一个独立测试证明浏览器真实 offline 状态下，知识内容和附件仍能保存至本地事实源，也没有直接核验 workspace 与媒体两个 IndexedDB 数据库及旧 localStorage 兼容镜像的一致性。
 - 新增候选脚本：`tests/e2e/vue-offline-local-save-smoke.py`，接入 `.github/workflows/pages.yml`。
 - 验收流程：先加载知识库懒加载组件，再将 Chromium context 置为 offline；离线创建知识卡片、插入 PNG 图片和 TXT 附件并保存；直接只读核对 `zhixing-workspace-next` 的 Workspace V5 active row、`embedded-lab-workspace-v1` 兼容镜像、`zhixing-workspace-media` v5 的 Blob、MIME、字节长度、索引和稳定引用；恢复网络后刷新并验证图片渲染、附件下载字节完全一致；再次刷新确认媒体引用稳定且无重复/丢失。
 - E2E 同时监控 Supabase 请求并断言为零；通过 spy 验证打开媒体数据库时调用浏览器 `navigator.storage.persist()`。测试仅使用随机 E2E 数据与隔离 Chromium profile，不访问真实用户工作区或 Supabase 生产数据。
 - 本批先验证现有 local-first 实现，不预设必须修改业务代码；若离线 UI、Workspace V5、兼容镜像或媒体 Blob 检查发现真实缺陷，才针对最小范围修复。
+- PR #49 代码验收 head：`4f9256c9b39037b30fc49a3435f2ed73233169a8`；GitHub Actions [Run #203](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48911473008) success。TypeScript、Node/Vitest、旧版 Node/Chromium、生产构建，以及 Vue workspace/dashboard/resources/records-calendar/global-search/profile-preference/knowledge toolbar/offline local save 全部 success。
+- 离线专项日志 PASS：`offline knowledge creation and media upload, Workspace V5 IndexedDB commit, V21.2.10 localStorage mirror parity, version-5 media Blob byte integrity, persistent-storage request, reconnect/reload restoration and exact attachment download.`
+- Run #202 首次失败只因验收脚本将 Workspace IndexedDB 物理版本误固定为 1；修正为检查有效正整数，并继续独立严格断言 Workspace Schema V5 与媒体数据库版本 5。另将媒体 URI 检查按稳定引用去重，并在断网前在线预热懒加载哈希 Worker。未发现或修改任何业务逻辑缺陷。
 - 多标签页 CAS/冲突、quota exhaustion、浏览器被系统回收后的恢复、真实云端/跨设备同步并不由本地单标签离线测试覆盖，必须继续作为独立验收项。
-- 当前尚未通过 CI；不得提前将该功能矩阵标为已完成。
+- PR #49 代码 head Run #203 已全绿；最终文档提交 CI、合并和 Pages 部署仍待完成。
 
 ## 13. 每次继续的执行门槛
 
