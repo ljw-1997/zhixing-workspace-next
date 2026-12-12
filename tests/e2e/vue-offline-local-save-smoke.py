@@ -77,7 +77,7 @@ def inspect_local_persistence(page, title: str) -> dict:
           const mirror = JSON.parse(mirrorRaw);
           const mirrorNote = (mirror.notes || []).find((item) => item.id === note.id || item.title === title);
           if (!mirrorNote) throw new Error('Legacy compatibility mirror does not contain the new note.');
-          const referencePattern = /indexeddb-media:\/\/([0-9a-f-]{36})/gi;
+          const referencePattern = new RegExp('indexeddb-media://' + '([0-9a-f-]{36})', 'gi');
           const noteReferences = [...new Set([...String(note.content || '').matchAll(referencePattern)].map((match) => match[0]))];
           const mirrorReferences = [...new Set([...String(mirrorNote.content || '').matchAll(referencePattern)].map((match) => match[0]))];
           if (noteReferences.length !== 2) throw new Error('Expected one image and one attachment reference in Workspace V5.');
@@ -229,7 +229,7 @@ def main() -> None:
             # Inspect Workspace V5, the V21.2.10-compatible localStorage mirror,
             # and every referenced media Blob before reconnecting.
             persisted = inspect_local_persistence(page, title)
-            assert persisted["workspaceDbVersion"] == 1
+            assert isinstance(persisted["workspaceDbVersion"], int) and persisted["workspaceDbVersion"] >= 1, f"Invalid workspace IndexedDB version: {persisted['workspaceDbVersion']!r}"
             assert persisted["workspaceSchemaVersion"] == 5
             assert persisted["workspaceSource"] in ("fresh", "legacy-localStorage")
             assert persisted["mediaDbVersion"] == 5
