@@ -255,6 +255,8 @@ def main() -> None:
             # Reconnect, reload and verify the same stable references resolve.
             context.set_offline(False)
             page.reload(wait_until="networkidle")
+            navigation = page.get_by_role("navigation", name="主导航")
+            navigation.get_by_role("link", name="知识库").click()
             expect(page.locator(".knowledge-page .page-intro h2")).to_have_text("我的知识库", timeout=10000)
             restored_card = page.locator(".knowledge-card").filter(has_text=title)
             expect(restored_card).to_be_visible(timeout=10000)
