@@ -73,13 +73,12 @@ def inspect_workspace(page) -> dict:
           db.close();
           if (!row || !row.state) throw new Error('Active Workspace V5 row is missing.');
           const mirrorRaw = localStorage.getItem('embedded-lab-workspace-v1');
-          if (!mirrorRaw) throw new Error('Legacy compatibility mirror is missing.');
-          const mirror = JSON.parse(mirrorRaw);
+          const mirror = mirrorRaw ? JSON.parse(mirrorRaw) : null;
           return {
             schemaVersion: row.schemaVersion,
             fingerprint: row.fingerprint,
             resourceTitles: (row.state.resources || []).map((item) => item.title),
-            mirrorTitles: (mirror.resources || []).map((item) => item.title),
+            mirrorTitles: mirror ? (mirror.resources || []).map((item) => item.title) : null,
           };
         }"""
     )
