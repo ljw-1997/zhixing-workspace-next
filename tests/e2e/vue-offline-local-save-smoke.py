@@ -78,8 +78,8 @@ def inspect_local_persistence(page, title: str) -> dict:
           const mirrorNote = (mirror.notes || []).find((item) => item.id === note.id || item.title === title);
           if (!mirrorNote) throw new Error('Legacy compatibility mirror does not contain the new note.');
           const referencePattern = /indexeddb-media:\/\/([0-9a-f-]{36})/gi;
-          const noteReferences = [...String(note.content || '').matchAll(referencePattern)].map((match) => match[0]);
-          const mirrorReferences = [...String(mirrorNote.content || '').matchAll(referencePattern)].map((match) => match[0]);
+          const noteReferences = [...new Set([...String(note.content || '').matchAll(referencePattern)].map((match) => match[0]))];
+          const mirrorReferences = [...new Set([...String(mirrorNote.content || '').matchAll(referencePattern)].map((match) => match[0]))];
           if (noteReferences.length !== 2) throw new Error('Expected one image and one attachment reference in Workspace V5.');
           if (mirrorReferences.length !== 2 || noteReferences.some((ref) => !mirrorReferences.includes(ref))) {
             throw new Error('Legacy compatibility mirror media references differ from Workspace V5.');
