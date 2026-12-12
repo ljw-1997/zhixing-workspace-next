@@ -179,6 +179,7 @@ def main() -> None:
             for term, expected_title in [
                 ("E2E 资源-主文档", "E2E 资源-主文档"),
                 ("docs.example.com/guide", "E2E 资源-官方指南"),
+                ("官方文档", "E2E 资源-官方指南"),
                 ("团队工作流程", "E2E 资源-工作流程"),
                 ("效率", "E2E 资源-主文档"),
             ]:
