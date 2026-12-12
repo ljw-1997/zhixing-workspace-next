@@ -176,6 +176,25 @@ def main() -> None:
             expect(page.locator(".knowledge-page .page-intro h2")).to_have_text("我的知识库")
             assert page.evaluate("navigator.onLine") is True
 
+            # Initialize the first-party hash worker while online. The production
+            # media adapter keeps this worker alive across editor instances, so
+            # the actual upload below proves offline IndexedDB writes rather than
+            # relying on a worker-script fetch that starts only after disconnection.
+            page.locator(".knowledge-page .page-intro button").click()
+            warmup = page.get_by_role("dialog", name="新增知识卡片")
+            expect(warmup).to_be_visible()
+            warmup.locator(".knowledge-edit-form input").nth(0).fill("E2E 媒体 Worker 预热（不保存）")
+            warmup.locator(".knowledge-edit-form input").nth(1).fill("E2E")
+            warmup.locator('input[type="file"]').nth(1).set_input_files({
+                "name": "e2e-worker-warmup.txt",
+                "mimeType": "text/plain",
+                "buffer": b"Initialize the local hash worker while online.",
+            })
+            expect(warmup.locator(".knowledge-attachment-node")).to_be_visible(timeout=10000)
+            warmup.get_by_role("button", name="取消").click()
+            expect(warmup).to_have_count(0)
+            assert page.evaluate("navigator.onLine") is True
+
             context.set_offline(True)
             assert page.evaluate("navigator.onLine") is False, "Browser must be genuinely offline during writes."
 
