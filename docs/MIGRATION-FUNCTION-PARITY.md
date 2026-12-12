@@ -1,6 +1,6 @@
 # V21.2.10 → Vue 功能移植验收矩阵
 
-基线：`main` @ `86efe907d8a7f135999082a9c97f5289daad2be9`（PR #49 离线本地保存与媒体 Blob 页面级验收合并后）  
+基线：`main` @ `9b7a237ec156ba5cef147f5b8a2f360e18810628`（PR #51 同浏览器多标签本地并发保护页面级验收合并后；PR #51 不修改应用业务逻辑）  
 目标：逐项证明功能迁移，而不是仅确认 Vue 页面存在。
 
 状态定义：
@@ -19,7 +19,7 @@
 | 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格、代码块、媒体、撤销/重做 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs`、知识库合同测试；PR #37 Run #159：56 项旧版 toolbar 操作 + undo/redo、格式组合、输入校验、保存/重载和媒体下载 Chromium 矩阵通过 | 本地 toolbar 行为已由 Vue Chromium 矩阵验证；真实云端媒体/多用户仍待验收 |
 | 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs`；PR #38 Run #165/#167 Vue Chromium：顶部入口、三类结果顺序/计数、正文与元数据字段、空/无结果、精确实体跳转、刷新后重检索 | 本地 IndexedDB 页面级浏览器验收已通过并随 PR #38 合并、Pages Run #168 发布；真实 Auth/云端多用户与跨设备索引刷新仍待专用环境 |
 | 个人偏好 | 显示称呼、默认值、持久化 | `SettingsView.vue`、profile domain | `profile-name.test.mjs` + PR #40 Run #172 Vue Chromium（默认值、dirty/save、空格规范化、30 字限制、首页/头像同步、刷新持久化、空白回退） | 本地浏览器验收已通过并随 PR #40 合并；Pages Run #175 build/deploy 均成功；真实云端同步和跨设备偏好刷新仍待专用环境 |
-| 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化、旧版 localStorage 镜像兼容 | Dexie `zhixing-workspace-next`、`mediaStore.mjs`（媒体 DB v5）、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` + PR #49 Vue Chromium Run #203：offline 状态创建知识/上传 PNG+TXT；只读核验 Workspace V5 active row、legacy mirror、Blob 原始字节与稳定引用；联网后刷新/下载复核 | 单浏览器离线写入、镜像和媒体 Blob 字节完整性已验收；多标签 CAS/Quota/系统回收与真实云同步仍需专用验收 |
+| 本地保存 | 断网可用、刷新后恢复、媒体 Blob 持久化、旧版 localStorage 镜像兼容 | Dexie `zhixing-workspace-next`、`mediaStore.mjs`（媒体 DB v5）、Workspace store | `media-store-*`、`workspace-normalizer.test.mjs` + PR #49 Vue Chromium Run #203：offline 状态创建知识/上传 PNG+TXT；只读核验 Workspace V5 active row、legacy mirror、Blob 原始字节与稳定引用；联网后刷新/下载复核 | 单浏览器离线写入、镜像和媒体 Blob 字节完整性已验收；同一浏览器三标签的通知冻结、未保存草稿保留、通知丢失后的 IndexedDB fingerprint CAS 拒绝陈旧写入已由 PR #51 Chromium 验收；Quota/系统回收与真实云同步仍需专用验收 |
 | JSON 备份 | 导出/导入结构化工作区（不包含媒体二进制） | `SettingsView.vue`、`workspaceMigration.ts` | 领域/Store 合同 + Vue Chromium 下载、V5 导入、损坏文件拒绝及刷新恢复 | 浏览器验收通过；附件二进制归档由 ZIP 承担 |
 | 完整 ZIP | 附件收集、manifest、CRC32、边界校验、恢复及媒体复用 | `workspaceZipBackupService`、ZIP archive services | ZIP 单元/合同测试 + Vue Chromium 下载、manifest/字节/CRC 校验、损坏归档 fail-closed、全新 IndexedDB 环境恢复与刷新后下载 | 本地 ZIP 全链路浏览器验收通过；云端媒体仍待专用账号验收 |
 | 数据恢复 | 损坏数据保护、原始快照导出、Recovery snapshot、JSON/ZIP 恢复、显式空工作区重置 | `RecoveryRequiredView.vue`、Workspace store、Settings | `recovery-mode-ui.test.mjs`、`workspace-reset.test.mjs` + Vue Chromium 损坏 localStorage、原文下载、无效备份拒绝、JSON/ZIP 恢复和重置验收 | Vue Recovery mode UI 闭环浏览器验收通过；真实账号/多设备恢复另验 |
@@ -27,7 +27,7 @@
 | 首次云迁移 | 明确选择首次上传/恢复方向 | sync coordinator、Settings | `sync-coordinator-contract.test.mjs` | 待完成 |
 | 多设备同步 | Realtime、revision CAS、过期 revision 冲突保护 | `workspaceSyncCoordinator.ts`、Supabase workspace service | sync coordinator 与 conflict-resolution 合同测试 | 两设备真实验收待完成 |
 | 自动推送 | 一致基线后 debounce 推送、媒体准备、CAS 确认、有限重试 | sync coordinator、`workspaceMediaSyncService.ts` | `auto-sync-utils.test.mjs`、`workspace-media-sync-contract.test.mjs` | 网络故障注入待完成 |
-| 外部更新保护 | 其他标签页更新、未保存草稿、冲突时暂停覆盖 | sync coordinator、Workspace store | coordinator 合同测试及 browser-acceptance 模拟测试 | 真实双标签待完成 |
+| 外部更新保护 | 其他标签页更新、未保存草稿、冲突时暂停覆盖 | sync coordinator、Workspace store | coordinator 合同测试及 PR #51 三标签 Chromium：BroadcastChannel/storage 冻结、未保存表单保留、屏蔽通知后 Dexie fingerprint CAS 拒绝陈旧写入 | 同一浏览器多标签本地场景已验收；两设备 Supabase revision CAS/云端冲突仍待专用验收 |
 | 密码恢复保护 | PASSWORD_RECOVERY 会话验证后设置新密码 | Auth service、Settings | Auth contract tests | 邮件链路待完成 |
 | 媒体上传/下载 | 私有对象、稳定 ID、字节核验复用、签名 URL | `mediaStorage.ts`、knowledge media repository | private media utils/storage contract tests | 真实账号隔离待完成 |
 | 本地附件回收 | 完整引用扫描、双重扫描、Undo/编辑器/跨标签租约保护、60 秒宽限 | `mediaReclamationService.ts` | `media-reclamation-contract.test.mjs`、媒体测试 | 真浏览器多标签待完成 |
@@ -56,7 +56,7 @@
 - [ ] 旧版完整 ZIP 导入：manifest、CRC、附件数量/大小/内容一致。
 - [ ] Vue 写入后刷新/关闭浏览器重开：工作区和附件仍可用。
 - [ ] 登录两个独立 Auth 测试用户：互相不能读取/覆盖 Workspace 或访问对方私有附件。
-- [ ] 同账号两个标签：草稿、Undo、跨标签更新不发生静默覆盖。
+- [ ] 同账号两个标签：PR #51 已通过同一 Chromium profile 的三标签页面验收（跨标签更新冻结、未保存草稿保留、屏蔽消息后由 IndexedDB fingerprint CAS 拒绝 stale write）；Undo 并发交互与不同设备边界仍需额外验收。
 - [ ] 两设备相同 revision 并发提交：只接受一个 CAS 成功。
 - [ ] 断网、恢复、上传响应不确定：原始 IndexedDB Blob 和待核验队列都保留。
 - [ ] 云端媒体清理：使用 disposable user 和随机测试对象，验证拒绝条件、批次上限、最终状态与队列结果。
