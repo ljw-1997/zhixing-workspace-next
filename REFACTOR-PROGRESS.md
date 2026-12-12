@@ -4,9 +4,10 @@
 
 更新日期：2026-12-12（Asia/Taipei）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成业务代码基线：`main @ 86efe907d8a7f135999082a9c97f5289daad2be9`（PR #49 离线本地保存及媒体 Blob 页面级验收合并后；PR #50 为纯文档归档）
-本轮开始主线：`main @ b9944ff9efce2c2c9c6fc661e960fed66c376575`
-本轮完成批次：PR #49 离线本地保存与媒体 Blob 持久化页面级验收（最终 PR Run #204 success；合并后 Pages Run #205 build/deploy success）
+最近已完成应用代码基线：`main @ 86efe907d8a7f135999082a9c97f5289daad2be9`（PR #49 离线本地保存及媒体 Blob 功能；PR #51 是纯 E2E/CI 验收批次，没有修改应用业务逻辑）
+当前 main HEAD：`9b7a237ec156ba5cef147f5b8a2f360e18810628`（PR #51 已合并；Pages Run #210 build/deploy success）
+本轮开始主线：`main @ 94bc5471821993e5b0e442ef42cec2fdac4fc3df`
+本轮完成批次：PR #51 同一浏览器多标签本地写入、IndexedDB fingerprint CAS 与未保存草稿保护页面级验收（PR Run #209 success；合并后 Pages Run #210 build/deploy success）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -319,3 +320,21 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 4. CI 全绿后核对 PR head 与 CI head 一致，合并 PR。
 5. 核实 PR merged、main HEAD 等于 merge commit；检查 Pages build/deploy。
 6. 最终更新本文件，使本轮完成情况、验证链接、主线 SHA 和待办对下轮可直接使用；然后停止，不自行开始下一批。
+
+
+## 18. 同浏览器多标签页并发写入与草稿保护验收
+
+**状态：已合并并部署；同一 Chromium 浏览器配置内的本地并发保护已验收。**
+
+- 本轮开始主线：`94bc5471821993e5b0e442ef42cec2fdac4fc3df`；完成后 `main` HEAD：`9b7a237ec156ba5cef147f5b8a2f360e18810628`。
+- 候选分支：`refactor/phase27-multitab-local-cas-parity`；PR [#51](https://github.com/ljw-1997/zhixing-workspace-next/pull/51)；合并方式为 squash。
+- 代码审查确认现有本地写入路径已有两道保护：`workspaceSyncCoordinator.ts` 使用 BroadcastChannel 和旧版 localStorage storage event 通知其他标签页；`workspaceRepository.ts::mutateWorkspace` 在 Dexie read/write transaction 内比较 expected fingerprint，避免通知丢失时的陈旧写入。Store 在外部更新锁定后拒绝继续编辑；资源编辑表单通过 `data-workspace-draft` 显式标识未保存草稿。
+- 新增真实浏览器脚本：`tests/e2e/vue-multitab-cas-smoke.py`；接入 `.github/workflows/pages.yml` 的 Vue 多标签页 IndexedDB CAS smoke。
+- 测试使用一个隔离 Chromium BrowserContext 和三个共享同一 IndexedDB/localStorage 的页面：A 标签新增资源并成功提交；B 标签接收跨标签广播后冻结保存入口，同时标题、URL、说明等未保存表单内容仍完整保留；C 标签通过 init script 屏蔽 BroadcastChannel 与 storage 事件，模拟通知丢失，仍可尝试保存，但由 IndexedDB 事务 fingerprint CAS 拒绝陈旧写入，错误反馈保留表单内容。
+- 随后只读检查 Dexie Workspace V5 active row 与 V21.2.10 localStorage mirror，只允许 A 标签的胜出记录存在；重新加载 C 标签后只恢复胜出记录。脚本同时断言无 Vue page error、无 Console error、无 Supabase 网络请求。
+- PR #51 首次 Run #208 因测试脚本误假设全新工作区首次初始化时已存在旧版 localStorage 镜像而失败。修正为允许首次写入前镜像不存在，但写入成功后仍严格断言镜像内容与 IndexedDB 完全一致；未修改业务实现或放宽 CAS 断言。
+- 最终 PR CI [Run #209](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48971209743) success，head：`96c8d960f598500f1ce23bef3e3a49e4ae91245b`。验证覆盖 TypeScript、Node/Vitest、旧版 Node 与 Chromium 回归、生产构建、现有 Vue workspace/dashboard/resources/records-calendar/global-search/profile-preference/knowledge-toolbar/offline smoke，以及新增的三标签多标签 smoke；专项日志明确输出 PASS，证明广播冻结、未保存草稿保留、通知缺失后的 fingerprint CAS 拒绝、单一胜出写入、镜像一致和刷新恢复。
+- PR [#51](https://github.com/ljw-1997/zhixing-workspace-next/pull/51) 已合并，merge commit：`9b7a237ec156ba5cef147f5b8a2f360e18810628`；已核实 PR merge commit 与 `main` HEAD 一致。
+- 合并后 GitHub Pages [Run #210](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48971565796)：build success、deploy success。
+- 本批仅新增 E2E 测试和 CI 步骤；不修改应用业务逻辑、Workspace Schema V5、Supabase 生产环境、Auth/RLS/Bucket/Edge Function/Storage，不读取或改写生产用户数据，也不改 `public/legacy/`。
+- 验收边界：这是同一浏览器配置内、本地 IndexedDB 的多标签并发验收，不代表两个设备上的 Supabase revision CAS、跨用户 Auth/RLS/私有媒体隔离或云端 Realtime 冲突已完成验收。Quota exhausted、浏览器异常关闭/系统回收后的恢复、Undo 与多标签并发交互、真实双设备同步仍为后续独立待办。
