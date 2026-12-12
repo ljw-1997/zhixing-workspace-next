@@ -1,6 +1,6 @@
 # V21.2.10 → Vue 功能移植验收矩阵
 
-基线：`main` @ `73b396a0193bc13451597e107dc4fe742cff94d6`  
+基线：`main` @ `3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`  
 目标：逐项证明功能迁移，而不是仅确认 Vue 页面存在。
 
 状态定义：
@@ -14,7 +14,7 @@
 | 总览 | 欢迎称呼、本周记录/投入/领域统计、工作区计数、最近 5 条记录、最近 3 张知识卡片、前 3 条收藏资源、快速新增记录/知识卡片 | `src/views/DashboardView.vue`、`KnowledgeView.vue`、Workspace store | PR #44 Vue Chromium：空状态、欢迎区快捷新增、周统计/领域数、工作区计数、记录/知识/资源最近内容顺序与详情跳转、刷新持久化 | 本地首页页面级验收纳入本批；云端同步与跨设备首页数据刷新仍待真实 Auth 环境 |
 | 日常记录 | 新建、查看、编辑、删除、撤销、月历/日期跳转、领域筛选、统计 | `RecordsView.vue`、`records-domain`、Workspace store | `records-domain.test.mjs` + Vue Chromium：创建跨月/跨日多领域记录，核对月历标记、日期选择、月份切换、领域筛选、记录数/时长统计及刷新后 IndexedDB 持久化 | PR #42 Run #180 本地页面级日历/日期/领域筛选 Chromium 验收已通过；真实云同步、跨标签/多设备冲突与云端持久化仍待专用环境 |
 | 记账 | 记账人、收支类别、事项模板、交易增改删、时间/人员/类型筛选、历史快照 | `LedgerView.vue`、ledger domain/store | `ledger-domain.test.mjs`、`ledger-store-contract.test.mjs` + PR #35 Vue Chromium：模板默认类别复用、模板改名/删除与交易历史快照、收入/支出/结余、类别/人员统计、月份/季度/全部时间和类型/人员筛选、刷新持久化 | 本地浏览器验收已通过；真实云端/跨设备账目验收待专用环境 |
-| 资源收藏 | 新建、编辑、删除、网址校验、分类标签、重复检查 | `ResourcesView.vue`、resources domain/store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` | 待完成 |
+| 资源收藏 | 新建、详情、编辑、删除/撤销/立即永久删除、HTTP(S) 网址规范化与验证、重复链接拦截、自定义分类/标签、分类/标签/全文搜索和安全外链 | `src/views/ResourcesView.vue`、`src/domain/resources/resource-utils.mjs`、Workspace store | `resources-domain.test.mjs`、`resources-store-contract.test.mjs` + 候选 PR #47 Vue Chromium：空状态/统计、URL canonical duplicate 与凭据拒绝、组合筛选和多字段搜索、详情/安全外链、编辑重复校验、删除确认/撤销/永久删除和刷新持久化 | 候选 PR #47 页面级测试待 CI 验收；真实 Auth/云端同步/多用户和跨设备更新仍待专用环境 |
 | 知识库 | 知识卡片 CRUD、正文编辑、图片/附件、引用安全 | `KnowledgeView.vue`、`KnowledgeEditor.vue`、knowledge/media services | `knowledge-domain.test.mjs`、`knowledge-store-contract.test.mjs`、媒体测试；PR #37 Run #159 完整 toolbar parity matrix 通过 | 本地浏览器编辑/保存/重载/媒体验收已通过；真实 Auth/RLS、云端私有附件和跨设备验收待专用测试账号 |
 | 富文本工具 | 标题/段落、粗体、斜体、下划线、删除线、上下标、文字样式、对齐/缩进、列表、链接、表格、代码块、媒体、撤销/重做 | `src/components/knowledge/KnowledgeEditor.vue`、`knowledgeExtensions.ts` | `migration-copy-parity.test.mjs`、知识库合同测试；PR #37 Run #159：56 项旧版 toolbar 操作 + undo/redo、格式组合、输入校验、保存/重载和媒体下载 Chromium 矩阵通过 | 本地 toolbar 行为已由 Vue Chromium 矩阵验证；真实云端媒体/多用户仍待验收 |
 | 全局搜索 | 跨日常记录、知识卡片、资源收藏检索 | `SearchView.vue`、workspace-search domain | `workspace-search.test.mjs`；PR #38 Run #165/#167 Vue Chromium：顶部入口、三类结果顺序/计数、正文与元数据字段、空/无结果、精确实体跳转、刷新后重检索 | 本地 IndexedDB 页面级浏览器验收已通过并随 PR #38 合并、Pages Run #168 发布；真实 Auth/云端多用户与跨设备索引刷新仍待专用环境 |
