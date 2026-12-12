@@ -4,9 +4,9 @@
 
 更新日期：2026-12-12（Asia/Taipei）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成业务代码基线：`main @ 4a7b327f0d8a273d88f89250bc285d68a8b78aa8`（PR #47 资源模块验收代码；其后 PR #48 为纯文档归档，当前 main HEAD 为 `b9944ff9efce2c2c9c6fc661e960fed66c376575`）
+最近已完成业务代码基线：`main @ 86efe907d8a7f135999082a9c97f5289daad2be9`（PR #49 离线本地保存及媒体 Blob 页面级验收合并后；PR #50 为纯文档归档）
 本轮开始主线：`main @ b9944ff9efce2c2c9c6fc661e960fed66c376575`
-本轮候选批次：PR #49 离线本地保存与媒体 Blob 持久化页面级验收（代码 head Run #203 success；最终文档 CI / 合并 / 部署待完成）
+本轮完成批次：PR #49 离线本地保存与媒体 Blob 持久化页面级验收（最终 PR Run #204 success；合并后 Pages Run #205 build/deploy success）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -294,7 +294,7 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 
 ## 17. 当前候选批次：断网本地保存与媒体 Blob 持久化验收
 
-**状态：离线本地保存专项与代码 head 完整 CI 已通过；最终文档提交 CI / 合并 / 部署待验证。**
+**状态：已合并并部署**
 
 - 本轮开始主线：`b9944ff9efce2c2c9c6fc661e960fed66c376575`（PR #48 为纯文档归档；最近应用代码批次为 PR #47）。
 - 候选分支：`refactor/phase26-offline-local-persistence-parity`；PR [#49](https://github.com/ljw-1997/zhixing-workspace-next/pull/49)。
@@ -307,7 +307,9 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 离线专项日志 PASS：`offline knowledge creation and media upload, Workspace V5 IndexedDB commit, V21.2.10 localStorage mirror parity, version-5 media Blob byte integrity, persistent-storage request, reconnect/reload restoration and exact attachment download.`
 - Run #202 首次失败只因验收脚本将 Workspace IndexedDB 物理版本误固定为 1；修正为检查有效正整数，并继续独立严格断言 Workspace Schema V5 与媒体数据库版本 5。另将媒体 URI 检查按稳定引用去重，并在断网前在线预热懒加载哈希 Worker。未发现或修改任何业务逻辑缺陷。
 - 多标签页 CAS/冲突、quota exhaustion、浏览器被系统回收后的恢复、真实云端/跨设备同步并不由本地单标签离线测试覆盖，必须继续作为独立验收项。
-- PR #49 代码 head Run #203 已全绿；最终文档提交 CI、合并和 Pages 部署仍待完成。
+- PR #49 最终文档 head：`293ae4ee17311c41f84c4048ffe7d902172047ef`；GitHub Actions [Run #204](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48911981437) success，build 中全部旧版/新版测试通过。
+- PR：[ #49 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/49) 已合并；merge commit / 本批业务 `main` 基线：`86efe907d8a7f135999082a9c97f5289daad2be9`，已核对 PR merge commit 与 main HEAD 一致。
+- 合并后 GitHub Pages [Run #205](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48912415605)：build success、deploy success。
 
 ## 13. 每次继续的执行门槛
 
