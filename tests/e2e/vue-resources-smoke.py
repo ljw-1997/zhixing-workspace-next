@@ -214,15 +214,15 @@ def main() -> None:
             edit_dialog.locator("#resource-url").fill("https://example.com/docs-v2")
             edit_dialog.locator("#resource-description").fill("更新后的 API 文档与调试步骤。")
             edit_dialog.get_by_role("button", name="保存修改").click()
-            expect(edit_dialog).to_be_visible()
-            expect(edit_dialog).to_have_attribute("aria-label", "资源详情")
-            expect(edit_dialog).to_contain_text("E2E 资源-主文档-已更新")
-            expect(edit_dialog).to_contain_text("更新后的 API 文档与调试步骤。")
-            expect(edit_dialog.locator(".resources-detail-meta span").nth(2)).to_have_text(created_label)
-            expect(edit_dialog.locator(".resources-detail-url")).to_have_attribute(
+            detail = page.get_by_role("dialog", name="资源详情")
+            expect(detail).to_be_visible()
+            expect(detail).to_contain_text("E2E 资源-主文档-已更新")
+            expect(detail).to_contain_text("更新后的 API 文档与调试步骤。")
+            expect(detail.locator(".resources-detail-meta span").nth(2)).to_have_text(created_label)
+            expect(detail.locator(".resources-detail-url")).to_have_attribute(
                 "href", "https://example.com/docs-v2"
             )
-            edit_dialog.locator(".resources-dialog-close").click()
+            detail.locator(".resources-dialog-close").click()
             expect(page.locator(".resource-tile").filter(has_text="E2E 资源-主文档-已更新")).to_be_visible()
 
             # Delete confirmation can be cancelled. Confirming deletion exposes
