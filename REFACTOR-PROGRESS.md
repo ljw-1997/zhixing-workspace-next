@@ -4,9 +4,9 @@
 
 更新日期：2026-12-11（Asia/Singapore）
 仓库：`ljw-1997/zhixing-workspace-next`
-最近已完成业务代码基线：`main @ fd9200c645bcc81625b34fe6e635021601093a34`（PR #44 首页功能等价性补齐；其后 PR #45 仅归档进度文档）
-本轮开始主线：`main @ 15b92a346cf918947de9edf87a6d8c5db67ffac5`
-本轮完成批次：PR #44 首页功能等价性补齐（最终 PR Run #188 success；合并后 Pages Run #189 build/deploy success）
+最近已完成业务代码基线：`main @ 3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`（PR #44 首页功能等价性补齐；PR #45/#46 仅归档与校正文档）
+本轮开始主线：`main @ 3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`
+本轮候选批次：PR #47 资源收藏模块页面级等价验收（CI / 合并 / 部署待完成）
 Supabase project ref：`aotkbnjdyhsvujlwwycs`
 主要审查/路线图：[docs/REFACTOR-AUDIT-AND-ROADMAP.md](docs/REFACTOR-AUDIT-AND-ROADMAP.md)
 功能矩阵：[docs/MIGRATION-FUNCTION-PARITY.md](docs/MIGRATION-FUNCTION-PARITY.md)
@@ -270,6 +270,21 @@ Supabase 项目目标 ref：`aotkbnjdyhsvujlwwycs`（Tokyo `ap-northeast-1`，Po
 - 本批为页面/本地工作区等价性证据，不代表真实 Auth/RLS、多用户隔离、云端同步或跨设备首页数据刷新已完成。
 - PR：[ #44 ](https://github.com/ljw-1997/zhixing-workspace-next/pull/44) 已合并；merge commit：`fd9200c645bcc81625b34fe6e635021601093a34`，已核对 PR merge commit 与该批应用代码合并提交一致。
 - 合并后 GitHub Pages [Run #189](https://github.com/ljw-1997/zhixing-workspace-next/actions/runs/48809471532)：build success、deploy success。
+
+
+## 16. 当前候选批次：资源收藏模块 Vue 页面级功能等价验收
+
+**状态：实现入口已复核；独立 Chromium 验收脚本与 CI 接入已提交到候选分支，完整 CI / 合并 / 部署待验证。**
+
+- 本轮开始主线：`3f9c686bb2f4a73e48ab85ce1e551ee7db3fdea6`（PR #44 的首页业务代码和 PR #45/#46 的文档归档均已合并）。
+- 候选分支：`refactor/phase25-resources-browser-parity`。
+- 迁移核对：旧版 `public/legacy/app.js::renderResources()`、`renderResourceDetailModal()` 与资源表单提交/删除事件；新版 `src/views/ResourcesView.vue`、`src/domain/resources/resource-utils.mjs`、Workspace store 的原子 CRUD 与 10 秒 Undo。
+- Vue 已具备资源新增、详情、编辑、删除/撤销/立即永久删除、分类/标签筛选、全字段搜索、HTTP(S) URL 规范化、重复链接拦截、凭据 URL 拒绝、自定义分类和安全外链属性。当前缺口主要是该模块尚无独立 Vue Chromium 页面级 CI 验收；本批不改业务实现，先通过真实 UI 对关键路径和异常路径做完整验证。
+- 新增候选测试：`tests/e2e/vue-resources-smoke.py`；CI 接入：`.github/workflows/pages.yml` 的 Vue resources browser smoke。
+- 测试覆盖：新工作区空状态与统计；有效新增/字段规范化；HTTP(S) canonical duplicate 拒绝；URL 中用户名/密码拒绝；分类 + 标签 + 全文组合筛选；标题/链接/分类/标签/说明字段搜索；无结果与清除筛选；详情与安全外链属性；编辑同链接重复校验及有效更新；删除确认取消、删除后 Undo、显式永久删除；刷新后数据与计数持久化。
+- Playwright 使用隔离本地 Chromium profile；E2E build/preview 清空 Supabase URL / Publishable Key，并断言不向 Supabase 发请求。不访问生产 Auth、个人 Workspace JSONB 或 Storage 对象。
+- 本批不改 Workspace V5、数据层、Supabase 生产资源、旧版 runtime 或资源业务规则；若浏览器验收发现真实业务缺陷，才在本分支作有针对性的最小修复。
+- 云端资源同步、真实 Auth/RLS、多用户隔离与跨设备更新仍不属于本地 Chromium 验收范围，必须保留为单独真实环境待办。
 
 ## 13. 每次继续的执行门槛
 
