@@ -64,6 +64,8 @@ jobs:
         run: python tests/e2e/vue-workspace-smoke.py
       - name: Vue dashboard browser smoke
         run: python tests/e2e/vue-dashboard-smoke.py
+      - name: Vue resources browser smoke
+        run: python tests/e2e/vue-resources-smoke.py
       - name: Vue records calendar and filters browser smoke
         run: python tests/e2e/vue-records-calendar-smoke.py
       - name: Vue global search browser smoke
